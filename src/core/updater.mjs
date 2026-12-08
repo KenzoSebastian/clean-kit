@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { getStorePaths, readJsonSafe, writeJsonAtomic } from './config.mjs';
+import { localDateKey } from './format.mjs';
 
 const REPO_HTTPS = 'https://github.com/KenzoSebastian/clean-kit.git';
 
@@ -50,14 +51,24 @@ function revCount(repoRoot, range) {
   return res.status === 0 ? Number((res.stdout || '').trim() || '0') : 0;
 }
 
-function recordUpdateTimestamps(stateDir, { fetched = false, updated = false } = {}) {
+function recordUpdateTimestamps(stateDir, { fetched = false, updated = false, autoPullSucceeded = false } = {}) {
   const store = getStorePaths(stateDir);
   const state = readJsonSafe(store.statePath, {});
   const nowIso = new Date().toISOString();
   const next = { ...state };
   if (fetched) next.lastFetchAt = nowIso;
   if (updated) next.lastUpdateAt = nowIso;
+  if (autoPullSucceeded) next.lastAutoPullDate = localDateKey();
   writeJsonAtomic(store.statePath, next);
+}
+
+export function isEphemeralInstallRoot(currentRoot) {
+  const normalized = path.resolve(currentRoot);
+  return (
+    normalized.includes(`${path.sep}_npx${path.sep}`) ||
+    normalized.includes(`${path.sep}node_modules${path.sep}`) ||
+    normalized.startsWith(path.resolve(os.tmpdir()))
+  );
 }
 
 /**
@@ -66,15 +77,14 @@ function recordUpdateTimestamps(stateDir, { fetched = false, updated = false } =
  */
 export function resolvePersistentInstallRoot(currentRoot, stateDir) {
   const normalized = path.resolve(currentRoot);
-  const isEphemeral =
-    normalized.includes(`${path.sep}_npx${path.sep}`) ||
-    normalized.includes(`${path.sep}node_modules${path.sep}`) ||
-    normalized.startsWith(path.resolve(os.tmpdir()));
-  if (!isEphemeral) return normalized;
+  if (!isEphemeralInstallRoot(normalized)) return normalized;
 
   const dest = path.join(stateDir, 'app');
   if (fs.existsSync(path.join(dest, '.git'))) {
-    gitExec(dest, ['pull', '--ff-only', 'origin', 'main']);
+    const meta = getRepoMeta(dest);
+    if (meta.isGit && !meta.busy && meta.dirtyCount === 0) {
+      gitExec(dest, ['pull', '--ff-only', 'origin', meta.branch]);
+    }
     return dest;
   }
 
@@ -122,7 +132,7 @@ export function inspectRepoUpdate(repoRoot, stateDir) {
   };
 }
 
-export function pullRepoUpdate(repoRoot, stateDir) {
+export function pullRepoUpdate(repoRoot, stateDir, { autoPull = false } = {}) {
   const meta = getRepoMeta(repoRoot);
   if (!meta.isGit || meta.busy) {
     return { ok: false, updated: false, reason: meta.reason };
@@ -144,10 +154,11 @@ export function pullRepoUpdate(repoRoot, stateDir) {
       reason: (fetchRes.stderr || fetchRes.error?.message || 'offline / fetch gagal').trim(),
     };
   }
-  recordUpdateTimestamps(stateDir, { fetched: true });
+  recordUpdateTimestamps(stateDir, { fetched: true, autoPullSucceeded: false });
 
   const behind = revCount(repoRoot, `HEAD..origin/${meta.branch}`);
   if (behind === 0) {
+    if (autoPull) recordUpdateTimestamps(stateDir, { autoPullSucceeded: true });
     return { ok: true, updated: false, behind: 0, branch: meta.branch };
   }
 
@@ -161,6 +172,6 @@ export function pullRepoUpdate(repoRoot, stateDir) {
     };
   }
 
-  recordUpdateTimestamps(stateDir, { updated: true });
+  recordUpdateTimestamps(stateDir, { updated: true, autoPullSucceeded: autoPull });
   return { ok: true, updated: true, behind, branch: meta.branch };
 }

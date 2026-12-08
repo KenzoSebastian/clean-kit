@@ -3,8 +3,24 @@ import { getRulesForOs } from '../rules/index.mjs';
 /**
  * Scans all rules applicable to the target OS without modifying any files.
  */
-export function scanSystem({ paths, osId, nowMs = Date.now(), force = false, tiers = [1, 2, 3], extraScanDirs = [] }) {
-  const rules = getRulesForOs(osId).filter((r) => tiers.includes(r.tier));
+export function scanSystem({
+  paths,
+  osId,
+  nowMs = Date.now(),
+  force = false,
+  tiers = [1, 2, 3],
+  extraScanDirs = [],
+  onlyRuleIds = null,
+  excludeRuleIds = null,
+}) {
+  const onlySet = Array.isArray(onlyRuleIds) && onlyRuleIds.length > 0 ? new Set(onlyRuleIds) : null;
+  const excludeSet = Array.isArray(excludeRuleIds) && excludeRuleIds.length > 0 ? new Set(excludeRuleIds) : null;
+  const rules = getRulesForOs(osId).filter((r) => {
+    if (!tiers.includes(r.tier)) return false;
+    if (onlySet && !onlySet.has(r.id)) return false;
+    if (excludeSet && excludeSet.has(r.id)) return false;
+    return true;
+  });
   const ctx = { paths, osId, nowMs, dryRun: true, force, extraScanDirs };
 
   const results = [];

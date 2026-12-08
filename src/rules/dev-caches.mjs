@@ -5,15 +5,15 @@ import { clearDirectorySafe, DAY_MS, dirStats, pruneFilesOlderThan } from '../co
 
 const BUN_THRESHOLD_BYTES = 250 * 1024 * 1024; // 250 MB
 
-function makeDirCacheRule({ id, label, description, os, resolveDirs, ageMs, neverTouch = '' }) {
+function makeDirCacheRule({ id, label, description, os, resolveDirs, ageMs, tier = 1, defaultEnabled = true, neverTouch = '' }) {
   return {
     id,
     category: 'dev-caches',
     label,
     description,
     os,
-    tier: 1,
-    defaultEnabled: true,
+    tier,
+    defaultEnabled,
     neverTouch,
     scan(ctx) {
       const dirs = resolveDirs(ctx).filter((d) => d && fs.existsSync(d));
@@ -148,6 +148,46 @@ export function createDevCacheRules() {
         path.join(ctx.paths.home, '.cache', 'hyperframes'),
         path.join(ctx.paths.tmp, 'node-compile-cache'),
       ],
+    }),
+    makeDirCacheRule({
+      id: 'dev:playwright-puppeteer',
+      label: 'Playwright & Puppeteer Browser Cache',
+      description: 'Binary browser headless Playwright/Puppeteer lama (> 14 hari).',
+      os: ['macos', 'linux', 'windows'],
+      tier: 1,
+      defaultEnabled: true,
+      ageMs: 14 * DAY_MS,
+      resolveDirs: (ctx) => [
+        path.join(ctx.paths.caches, 'ms-playwright'),
+        path.join(ctx.paths.localAppData, 'ms-playwright'),
+        path.join(ctx.paths.home, '.cache', 'ms-playwright'),
+        path.join(ctx.paths.home, '.cache', 'puppeteer'),
+      ],
+    }),
+    makeDirCacheRule({
+      id: 'dev:xcode-gradle-cache',
+      label: 'Xcode DerivedData, CoreSimulator, CocoaPods, Gradle & Go Cache',
+      description: 'Cache build native mobile/backend lama (> 14 hari); rebuild berikutnya mungkin butuh compile ulang.',
+      os: ['macos', 'linux', 'windows'],
+      tier: 2,
+      defaultEnabled: false,
+      neverTouch: 'Xcode Archives, Provisioning Profiles, Source Code, ~/.m2',
+      ageMs: 14 * DAY_MS,
+      resolveDirs: (ctx) => {
+        const base = [
+          path.join(ctx.paths.home, '.gradle', 'caches'),
+          path.join(ctx.paths.home, '.cache', 'go-build'),
+          path.join(ctx.paths.caches, 'go-build'),
+        ];
+        if (ctx.osId === 'macos') {
+          base.push(
+            path.join(ctx.paths.home, 'Library', 'Developer', 'Xcode', 'DerivedData'),
+            path.join(ctx.paths.home, 'Library', 'Developer', 'CoreSimulator', 'Caches'),
+            path.join(ctx.paths.caches, 'CocoaPods')
+          );
+        }
+        return base;
+      },
     }),
   ];
 }

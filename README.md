@@ -38,19 +38,22 @@ clean-kit --setup
 # 2. Pindai seluruh kategori (Tier 1–3) tanpa menghapus apa pun
 clean-kit --scan
 clean-kit --scan --scan-dir=~/work
+clean-kit --only=app:whatsapp-cache --clean
 
 # 3. Simulasi pembersihan tanpa mengubah file
 clean-kit --dry-run
 
-# 4. Jalankan pembersihan manual sekarang
+# 4. Jalankan pembersihan manual sekarang (atau kecualikan aturan tertentu)
 clean-kit --clean
+clean-kit --clean --exclude=ai:old-conversations
 
 # 5. Cek update terbaru dari GitHub / tarik update sekarang
 clean-kit --fetch
 clean-kit --pull
 
-# 6. Lihat status, jadwal otomatis, update terakhir, & sisa disk
+# 6. Lihat status, riwayat log, jadwal otomatis, update terakhir, & sisa disk
 clean-kit --status
+clean-kit --logs
 
 # 7. Lihat daftar aturan untuk OS tertentu
 clean-kit --list-rules --os=macos

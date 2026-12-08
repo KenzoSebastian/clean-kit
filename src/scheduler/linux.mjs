@@ -13,7 +13,7 @@ Description=clean-kit daily storage housekeeper
 
 [Service]
 Type=oneshot
-ExecStart=${runtimePath} "${cliEntry}" --clean --once
+ExecStart=/bin/sh -c 'if command -v node >/dev/null 2>&1; then exec node "$1" --clean --once; elif [ -x "$2" ]; then exec "$2" --clean --once; elif command -v bun >/dev/null 2>&1; then exec bun "$1" --clean --once; else echo "node/bun not found" >&2; exit 1; fi' clean-kit "${cliEntry}" "${runtimePath}"
 `;
   const timer = `[Unit]
 Description=Run clean-kit daily at ${pad(hour)}:${pad(minute)} (with Persistent catch-up on wake/boot)

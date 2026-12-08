@@ -251,3 +251,115 @@ test('Running clean-kit without args on already-installed non-TTY prints status 
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('Cleaner writes clean-kit.log, tracks all-time savings, and respects empty enabledRules and only/exclude', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', process.env, home);
+    const cacheFile = path.join(home, 'Library', 'Caches', 'Google', 'old-cache.bin');
+    const waFile = path.join(home, 'Library', 'Group Containers', 'group.net.whatsapp.WhatsApp.shared', 'Library', 'Caches', 'tmp.bin');
+    touchFile(cacheFile, 'browser-cache', 5 * DAY_MS);
+    touchFile(waFile, 'wa-cache-data', 2 * DAY_MS);
+
+    fs.mkdirSync(paths.stateDir, { recursive: true });
+    fs.writeFileSync(path.join(paths.stateDir, 'config.json'), JSON.stringify({ enabledRules: [] }), 'utf8');
+
+    // Empty enabledRules [] must NOT fallback to default rules
+    const emptyRes = runCleanup({ paths, osId: 'macos', force: true });
+    assert.equal(emptyRes.items.length, 0);
+    assert.equal(fs.existsSync(cacheFile), true);
+
+    // --only targets single rule, writes log + cumulative savings
+    const onlyRes = runCleanup({ paths, osId: 'macos', onlyRuleIds: ['app:whatsapp-cache'], force: true });
+    assert.equal(onlyRes.items.length, 1);
+    assert.equal(onlyRes.items[0].id, 'app:whatsapp-cache');
+    assert.equal(fs.existsSync(waFile), false);
+    assert.equal(fs.existsSync(cacheFile), true);
+
+    const logText = fs.readFileSync(path.join(paths.stateDir, 'clean-kit.log'), 'utf8');
+    assert.match(logText, /WhatsApp Desktop Caches & Logs/);
+
+    const st = readJsonSafe(path.join(paths.stateDir, 'state.json'), {});
+    assert.equal(st.totalRuns, 2);
+    assert.ok(st.totalFreedAllTimeBytes >= onlyRes.totalBytes);
+
+    // --exclude prevents specified rule even when using explicit list
+    const exRes = runCleanup({
+      paths,
+      osId: 'macos',
+      enabledRuleIds: ['browser:os-caches'],
+      excludeRuleIds: ['browser:os-caches'],
+      force: true,
+    });
+    assert.equal(exRes.items.length, 0);
+    assert.equal(fs.existsSync(cacheFile), true);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('Firefox cache, desktop apps cache, Playwright cache, and Trash (>30d) clean safely', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', process.env, home);
+    const ffCache = path.join(home, 'Library', 'Caches', 'Firefox', 'Profiles', 'abc.default', 'cache2', 'entries', 'x');
+    const ffBookmarks = path.join(home, 'Library', 'Application Support', 'Firefox', 'Profiles', 'abc.default', 'places.sqlite');
+    const slackCache = path.join(home, 'Library', 'Caches', 'com.tinyspeck.slackmacgap', 'Cache.bin');
+    const pwCache = path.join(home, 'Library', 'Caches', 'ms-playwright', 'chromium-1000', 'chrome');
+    const oldTrash = path.join(home, '.Trash', 'old-installer.dmg');
+    const recentTrash = path.join(home, '.Trash', 'recent-note.txt');
+
+    touchFile(ffCache, 'ff', 5 * DAY_MS);
+    touchFile(ffBookmarks, 'bookmarks', 40 * DAY_MS);
+    touchFile(slackCache, 'slack', 5 * DAY_MS);
+    touchFile(pwCache, 'pw', 20 * DAY_MS);
+    touchFile(oldTrash, 'old-trash', 40 * DAY_MS);
+    touchFile(recentTrash, 'new-trash', 2 * DAY_MS);
+
+    const res = runCleanup({
+      paths,
+      osId: 'macos',
+      enabledRuleIds: ['browser:firefox-cache', 'app:desktop-apps-cache', 'dev:playwright-puppeteer', 'system:trash-old'],
+      force: false,
+    });
+
+    assert.equal(res.skipped, false);
+    assert.equal(fs.existsSync(ffCache), false);
+    assert.equal(fs.existsSync(slackCache), false);
+    assert.equal(fs.existsSync(pwCache), false);
+    assert.equal(fs.existsSync(oldTrash), false);
+    assert.equal(fs.existsSync(recentTrash), true);
+    assert.equal(fs.existsSync(ffBookmarks), true);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('CLI handles invalid --os loudly and supports --logs & --only scan filtering', () => {
+  const home = makeTempHome();
+  try {
+    const cliPath = path.resolve(import.meta.dirname, '..', 'bin', 'cli.mjs');
+    assert.throws(
+      () => execFileSync(process.execPath, [cliPath, '--list-rules', '--os=invalid-os'], { encoding: 'utf8', stdio: 'pipe' }),
+      /OS tidak dikenali/
+    );
+
+    const logPath = path.join(home, '.clean-kit', 'clean-kit.log');
+    touchFile(logPath, '[Selasa, 8 Desember 2026 || 17:00 pm] Selesai: total dibersihkan 10.0 MB (5 file).\n');
+    const logsOut = execFileSync(process.execPath, [cliPath, '--logs'], {
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+      encoding: 'utf8',
+    });
+    assert.match(logsOut, /Riwayat Log clean-kit/);
+    assert.match(logsOut, /10\.0 MB/);
+
+    const scanOut = execFileSync(process.execPath, [cliPath, '--scan', '--only=app:whatsapp-cache'], {
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+      encoding: 'utf8',
+    });
+    assert.match(scanOut, /WhatsApp Desktop Caches & Logs/);
+    assert.doesNotMatch(scanOut, /Bun Download Cache/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

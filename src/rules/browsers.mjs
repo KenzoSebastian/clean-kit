@@ -2,46 +2,89 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { clearDirectorySafe, DAY_MS, dirStats, HOUR_MS, isSymlink, pruneFilesOlderThan } from '../core/fs-safe.mjs';
 
+function collectProfileSubdirs(baseDir, subPaths) {
+  const dirs = [];
+  if (!baseDir || !fs.existsSync(baseDir) || isSymlink(baseDir)) return dirs;
+  let entries = [];
+  try {
+    entries = fs.readdirSync(baseDir, { withFileTypes: true });
+  } catch {
+    return dirs;
+  }
+  for (const ent of entries) {
+    if (!ent.isDirectory()) continue;
+    for (const rel of subPaths) {
+      const target = path.join(baseDir, ent.name, ...rel);
+      if (fs.existsSync(target) && !isSymlink(target)) dirs.push(target);
+    }
+  }
+  return dirs;
+}
+
 function getChromeRoots(ctx) {
   if (ctx.osId === 'macos') {
+    const userDataDirs = [
+      path.join(ctx.paths.appSupport, 'Google', 'Chrome'),
+      path.join(ctx.paths.appSupport, 'BraveSoftware', 'Brave-Browser'),
+      path.join(ctx.paths.appSupport, 'Microsoft Edge'),
+    ];
     return {
       osCache: [
         path.join(ctx.paths.caches, 'Google'),
         path.join(ctx.paths.caches, 'BraveSoftware'),
         path.join(ctx.paths.caches, 'Microsoft Edge'),
       ],
-      chromeUserData: path.join(ctx.paths.appSupport, 'Google', 'Chrome'),
+      chromeUserData: userDataDirs[0],
+      userDataDirs,
+      firefoxCacheRoots: [path.join(ctx.paths.caches, 'Firefox', 'Profiles')],
     };
   }
   if (ctx.osId === 'windows') {
+    const userDataDirs = [
+      path.join(ctx.paths.localAppData, 'Google', 'Chrome', 'User Data'),
+      path.join(ctx.paths.localAppData, 'BraveSoftware', 'Brave-Browser', 'User Data'),
+      path.join(ctx.paths.localAppData, 'Microsoft', 'Edge', 'User Data'),
+    ];
+    const osCache = [];
+    for (const u of userDataDirs) {
+      osCache.push(...collectProfileSubdirs(u, [['Cache', 'Cache_Data'], ['Cache'], ['Code Cache']]));
+    }
     return {
-      osCache: [
-        path.join(ctx.paths.localAppData, 'Google', 'Chrome', 'User Data', 'Default', 'Cache'),
-        path.join(ctx.paths.localAppData, 'Microsoft', 'Edge', 'User Data', 'Default', 'Cache'),
-      ],
-      chromeUserData: path.join(ctx.paths.localAppData, 'Google', 'Chrome', 'User Data'),
+      osCache,
+      chromeUserData: userDataDirs[0],
+      userDataDirs,
+      firefoxCacheRoots: [path.join(ctx.paths.localAppData, 'Mozilla', 'Firefox', 'Profiles')],
     };
   }
+  const userDataDirs = [
+    path.join(ctx.paths.appSupport, 'google-chrome'),
+    path.join(ctx.paths.appSupport, 'BraveSoftware', 'Brave-Browser'),
+    path.join(ctx.paths.appSupport, 'microsoft-edge'),
+  ];
   return {
     osCache: [
       path.join(ctx.paths.caches, 'google-chrome'),
       path.join(ctx.paths.caches, 'chromium'),
       path.join(ctx.paths.caches, 'BraveSoftware'),
+      path.join(ctx.paths.caches, 'microsoft-edge'),
     ],
-    chromeUserData: path.join(ctx.paths.appSupport, 'google-chrome'),
+    chromeUserData: userDataDirs[0],
+    userDataDirs,
+    firefoxCacheRoots: [path.join(ctx.paths.home, '.cache', 'mozilla', 'firefox')],
   };
 }
 
-function getProfileSwCacheDirs(chromeUserData) {
+function getProfileSwCacheDirs(userDataDirs) {
   const dirs = [];
-  if (!chromeUserData || !fs.existsSync(chromeUserData)) return dirs;
-  for (const ent of fs.readdirSync(chromeUserData, { withFileTypes: true })) {
-    if (!ent.isDirectory()) continue;
-    const sw = path.join(chromeUserData, ent.name, 'Service Worker');
-    for (const sub of ['CacheStorage', 'ScriptCache']) {
-      const target = path.join(sw, sub);
-      if (fs.existsSync(target) && !isSymlink(target)) dirs.push(target);
-    }
+  for (const base of userDataDirs) {
+    dirs.push(
+      ...collectProfileSubdirs(base, [
+        ['Service Worker', 'CacheStorage'],
+        ['Service Worker', 'ScriptCache'],
+      ])
+    );
+    const crx = path.join(base, 'component_crx_cache');
+    if (fs.existsSync(crx) && !isSymlink(crx)) dirs.push(crx);
   }
   return dirs;
 }
@@ -97,10 +140,7 @@ export function createBrowserRules() {
       defaultEnabled: true,
       neverTouch: 'Service Worker/Database, Cookies, Login Data, Extensions',
       scan(ctx) {
-        const { chromeUserData } = getChromeRoots(ctx);
-        const dirs = getProfileSwCacheDirs(chromeUserData);
-        const crx = path.join(chromeUserData, 'component_crx_cache');
-        if (fs.existsSync(crx)) dirs.push(crx);
+        const dirs = getProfileSwCacheDirs(getChromeRoots(ctx).userDataDirs);
         if (dirs.length === 0) return { available: false, bytes: 0, files: 0 };
         let bytes = 0;
         let files = 0;
@@ -114,10 +154,7 @@ export function createBrowserRules() {
         return { available: true, bytes, files };
       },
       clean(ctx) {
-        const { chromeUserData } = getChromeRoots(ctx);
-        const dirs = getProfileSwCacheDirs(chromeUserData);
-        const crx = path.join(chromeUserData, 'component_crx_cache');
-        if (fs.existsSync(crx)) dirs.push(crx);
+        const dirs = getProfileSwCacheDirs(getChromeRoots(ctx).userDataDirs);
         let bytes = 0;
         let files = 0;
         let skippedLocked = 0;
@@ -125,6 +162,51 @@ export function createBrowserRules() {
           const r = ctx.force
             ? clearDirectorySafe(d, { dryRun: ctx.dryRun, preserveRoot: true, homeDir: ctx.paths.home })
             : pruneFilesOlderThan(d, 7 * DAY_MS, { nowMs: ctx.nowMs, dryRun: ctx.dryRun, preserveRoot: true, homeDir: ctx.paths.home });
+          bytes += r.bytes;
+          files += r.files;
+          skippedLocked += r.skippedLocked;
+        }
+        return { bytes, files, skippedLocked };
+      },
+    },
+    {
+      id: 'browser:firefox-cache',
+      category: 'browsers',
+      label: 'Firefox Disk Cache (cache2)',
+      description: 'Cache HTTP Firefox di seluruh profil; bookmark, login, cookies, & ekstensi tetap aman.',
+      os: ['macos', 'linux', 'windows'],
+      tier: 1,
+      defaultEnabled: true,
+      neverTouch: 'places.sqlite, logins.json, cookies.sqlite, extensions',
+      scan(ctx) {
+        const dirs = [];
+        for (const root of getChromeRoots(ctx).firefoxCacheRoots) {
+          dirs.push(...collectProfileSubdirs(root, [['cache2']]));
+        }
+        if (dirs.length === 0) return { available: false, bytes: 0, files: 0 };
+        let bytes = 0;
+        let files = 0;
+        for (const d of dirs) {
+          const r = ctx.force
+            ? clearDirectorySafe(d, { dryRun: true, homeDir: ctx.paths.home })
+            : pruneFilesOlderThan(d, 3 * DAY_MS, { nowMs: ctx.nowMs, dryRun: true, homeDir: ctx.paths.home });
+          bytes += r.bytes;
+          files += r.files;
+        }
+        return { available: true, bytes, files };
+      },
+      clean(ctx) {
+        const dirs = [];
+        for (const root of getChromeRoots(ctx).firefoxCacheRoots) {
+          dirs.push(...collectProfileSubdirs(root, [['cache2']]));
+        }
+        let bytes = 0;
+        let files = 0;
+        let skippedLocked = 0;
+        for (const d of dirs) {
+          const r = ctx.force
+            ? clearDirectorySafe(d, { dryRun: ctx.dryRun, preserveRoot: true, homeDir: ctx.paths.home })
+            : pruneFilesOlderThan(d, 3 * DAY_MS, { nowMs: ctx.nowMs, dryRun: ctx.dryRun, preserveRoot: true, homeDir: ctx.paths.home });
           bytes += r.bytes;
           files += r.files;
           skippedLocked += r.skippedLocked;

@@ -1,6 +1,23 @@
+import fs from 'node:fs';
 import { acquireLock, getStorePaths, readJsonSafe, releaseLock, writeJsonAtomic } from './config.mjs';
-import { formatDisplayDateTime, localDateKey, rotateLogIfNeeded } from './format.mjs';
+import { formatBytes, formatDisplayDateTime, localDateKey, rotateLogIfNeeded } from './format.mjs';
 import { getDefaultRuleIds, getRulesForOs } from '../rules/index.mjs';
+
+function appendCleanLog(logPath, { now, totalBytes, totalFiles, totalSkippedLocked, items }) {
+  try {
+    const lockedNote = totalSkippedLocked > 0 ? ` (${totalSkippedLocked} file terkunci dilewati aman)` : '';
+    const lines = [`[${formatDisplayDateTime(now)}] Selesai: total dibersihkan ${formatBytes(totalBytes)} (${totalFiles} file)${lockedNote}.`];
+    for (const item of items) {
+      if (item.bytes > 0 || item.error) {
+        const status = item.error ? `error: ${item.error}` : `${formatBytes(item.bytes)} (${item.files} file)`;
+        lines.push(`  - ${item.label}: ${status}`);
+      }
+    }
+    fs.appendFileSync(logPath, `${lines.join('\n')}\n`, 'utf8');
+  } catch {
+    // ignore unwritable log
+  }
+}
 
 /**
  * Executes enabled Tier 1 & Tier 2 cleaner rules safely.
@@ -10,6 +27,8 @@ export function runCleanup({
   paths,
   osId,
   enabledRuleIds = null,
+  onlyRuleIds = null,
+  excludeRuleIds = null,
   dryRun = false,
   force = false,
   once = false,
@@ -48,12 +67,17 @@ export function runCleanup({
     }
 
     const activeIds = new Set(
-      Array.isArray(enabledRuleIds)
-        ? enabledRuleIds
-        : Array.isArray(config.enabledRules) && config.enabledRules.length > 0
-          ? config.enabledRules
-          : getDefaultRuleIds(osId)
+      Array.isArray(onlyRuleIds) && onlyRuleIds.length > 0
+        ? onlyRuleIds
+        : Array.isArray(enabledRuleIds)
+          ? enabledRuleIds
+          : Array.isArray(config.enabledRules)
+            ? config.enabledRules
+            : getDefaultRuleIds(osId)
     );
+    if (Array.isArray(excludeRuleIds)) {
+      for (const id of excludeRuleIds) activeIds.delete(id);
+    }
 
     const eligibleRules = getRulesForOs(osId).filter((r) => r.tier <= 2 && activeIds.has(r.id) && typeof r.clean === 'function');
     const ctx = { paths, osId, nowMs: now.getTime(), dryRun, force };
@@ -95,15 +119,21 @@ export function runCleanup({
     }
 
     if (!dryRun) {
+      const prevAllTime = Number(state.totalFreedAllTimeBytes ?? state.lastFreedBytes ?? state.lastSavedBytes) || 0;
+      const prevRuns = Number(state.totalRuns) || 0;
       writeJsonAtomic(store.statePath, {
         ...state,
         lastCleanDate: todayKey,
         lastRunAt: now.toISOString(),
         lastRunDisplay: formatDisplayDateTime(now),
         lastFreedBytes: totalBytes,
+        lastSavedBytes: totalBytes,
         lastFreedFiles: totalFiles,
         lastSkippedLocked: totalSkippedLocked,
+        totalFreedAllTimeBytes: prevAllTime + totalBytes,
+        totalRuns: prevRuns + 1,
       });
+      appendCleanLog(store.logPath, { now, totalBytes, totalFiles, totalSkippedLocked, items });
     }
 
     return {

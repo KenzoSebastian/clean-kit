@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-08 16:23 WIB`
+> **Terakhir Diperbarui:** `2026-12-08 17:09 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) selesai dibangun dengan arsitektur zero-dependency Node.js ESM (`bin/cli.mjs` + `src/core/`, `src/rules/`, `src/scheduler/`, `src/ui/`, `tests/`), mendukung menu aksi harian saat sudah terpasang (`--setup` untuk ubah aturan), auto-pull malam hari serta `--fetch`/`--pull`, lulus seluruh 8/8 automated tests, dan dipublikasikan di GitHub (`KenzoSebastian/clean-kit`).
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) telah diperbaiki untuk seluruh 8 temuan edge cases dan diperluas menjadi 20 aturan macOS (plus dukungan Playwright/Puppeteer, Xcode/Gradle/Go, Firefox, Discord/Slack/Spotify, Telegram cache, Trash >30h, `--logs`, `--only`/`--exclude`, dan akumulasi penghematan), lulus seluruh 11/11 automated tests, dan telah disetujui.
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 4 — Perbaikan 8 Edge Cases & Fitur Baru (`2026-12-08 17:08 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-08 17:09 WIB`)*
+- **Agent:** `Antigravity`
+- **Ringkasan:** Perbaikan sinkronisasi state/log (`cleaner.mjs`, `--uninstall`, `--setup`), lock & retry `auto-pull`, re-exec `_npx`, lookup `nvm` Linux, perluasan browser Windows/Brave/Edge, kedalaman scan Tier 3 (4 level), 5 kategori cache baru + `--logs`/`--only`/`--exclude`.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 11/11 (**PASS**), `clean-kit --list-rules`/`--status`/`--logs` (**PASS**).
+- **Changelog:** [2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md](./.changelog/2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md)
 
 ### Checkpoint 3 — Menu Aksi Terpasang & Flag `--setup` (`2026-12-08 16:23 WIB`)
 - **Status:** `COMPLETED ✅`

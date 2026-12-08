@@ -8,7 +8,9 @@ function resolveWhatsAppCacheTargets(ctx) {
     return [
       { dir: path.join(shared, 'Library', 'Caches'), ageMs: DAY_MS },
       { dir: path.join(shared, 'Logs'), ageMs: 3 * DAY_MS },
+      { dir: path.join(shared, 'tmp'), ageMs: DAY_MS },
       { dir: path.join(ctx.paths.containers, 'net.whatsapp.WhatsApp', 'Data', 'Library', 'Caches'), ageMs: DAY_MS },
+      { dir: path.join(ctx.paths.containers, 'desktop.WhatsApp', 'Data', 'Library', 'Caches'), ageMs: DAY_MS },
     ];
   }
   if (ctx.osId === 'windows') {
@@ -25,6 +27,94 @@ function resolveWhatsAppCacheTargets(ctx) {
     return found;
   }
   return [];
+}
+
+function resolveDesktopAppsCacheTargets(ctx) {
+  if (ctx.osId === 'macos') {
+    return [
+      path.join(ctx.paths.caches, 'com.tinyspeck.slackmacgap'),
+      path.join(ctx.paths.caches, 'com.spotify.client'),
+      path.join(ctx.paths.caches, 'com.hnc.Discord'),
+      path.join(ctx.paths.appSupport, 'discord', 'Cache', 'Cache_Data'),
+      path.join(ctx.paths.appSupport, 'discord', 'Code Cache'),
+      path.join(ctx.paths.appSupport, 'Slack', 'Cache', 'Cache_Data'),
+    ];
+  }
+  if (ctx.osId === 'windows') {
+    return [
+      path.join(ctx.paths.roamingAppData, 'discord', 'Cache', 'Cache_Data'),
+      path.join(ctx.paths.roamingAppData, 'discord', 'Code Cache'),
+      path.join(ctx.paths.roamingAppData, 'Slack', 'Cache', 'Cache_Data'),
+      path.join(ctx.paths.localAppData, 'Spotify', 'Data'),
+    ];
+  }
+  return [
+    path.join(ctx.paths.appSupport, 'discord', 'Cache', 'Cache_Data'),
+    path.join(ctx.paths.appSupport, 'discord', 'Code Cache'),
+    path.join(ctx.paths.appSupport, 'Slack', 'Cache', 'Cache_Data'),
+    path.join(ctx.paths.caches, 'spotify'),
+  ];
+}
+
+function resolveTelegramCacheTargets(ctx) {
+  if (ctx.osId === 'macos') {
+    return [
+      path.join(ctx.paths.caches, 'ru.keepcoder.Telegram'),
+      path.join(ctx.paths.groupContainers, '6N38VWS5BX.ru.keepcoder.Telegram', 'stable', 'cache'),
+    ];
+  }
+  if (ctx.osId === 'windows') {
+    return [path.join(ctx.paths.roamingAppData, 'Telegram Desktop', 'tdata', 'user_data', 'cache')];
+  }
+  return [path.join(ctx.paths.localAppData, 'TelegramDesktop', 'tdata', 'user_data', 'cache')];
+}
+
+function resolveTrashTargets(ctx) {
+  if (ctx.osId === 'macos') return [path.join(ctx.paths.home, '.Trash')];
+  if (ctx.osId === 'linux') return [path.join(ctx.paths.localAppData, 'Trash', 'files')];
+  return [];
+}
+
+function makeTargetListRule({ id, category, label, description, os, tier, defaultEnabled, neverTouch, ageMs, resolveTargets }) {
+  return {
+    id,
+    category,
+    label,
+    description,
+    os,
+    tier,
+    defaultEnabled,
+    neverTouch,
+    scan(ctx) {
+      const targets = resolveTargets(ctx).filter((d) => fs.existsSync(d));
+      if (targets.length === 0) return { available: false, bytes: 0, files: 0 };
+      let bytes = 0;
+      let files = 0;
+      for (const dir of targets) {
+        const r = ctx.force
+          ? clearDirectorySafe(dir, { dryRun: true, homeDir: ctx.paths.home })
+          : pruneFilesOlderThan(dir, ageMs, { nowMs: ctx.nowMs, dryRun: true, homeDir: ctx.paths.home });
+        bytes += r.bytes;
+        files += r.files;
+      }
+      return { available: true, bytes, files };
+    },
+    clean(ctx) {
+      const targets = resolveTargets(ctx).filter((d) => fs.existsSync(d));
+      let bytes = 0;
+      let files = 0;
+      let skippedLocked = 0;
+      for (const dir of targets) {
+        const r = ctx.force
+          ? clearDirectorySafe(dir, { dryRun: ctx.dryRun, preserveRoot: true, homeDir: ctx.paths.home })
+          : pruneFilesOlderThan(dir, ageMs, { nowMs: ctx.nowMs, dryRun: ctx.dryRun, preserveRoot: true, homeDir: ctx.paths.home });
+        bytes += r.bytes;
+        files += r.files;
+        skippedLocked += r.skippedLocked;
+      }
+      return { bytes, files, skippedLocked };
+    },
+  };
 }
 
 export function createMessagingRules() {
@@ -68,5 +158,41 @@ export function createMessagingRules() {
         return { bytes, files, skippedLocked };
       },
     },
+    makeTargetListRule({
+      id: 'app:desktop-apps-cache',
+      category: 'messaging',
+      label: 'Discord, Slack & Spotify Caches',
+      description: 'Hanya cache HTTP & media sementara (> 3 hari); sesi login & pengaturan tetap aman.',
+      os: ['macos', 'linux', 'windows'],
+      tier: 1,
+      defaultEnabled: true,
+      neverTouch: 'Local Storage, Cookies, Session, Downloads',
+      ageMs: 3 * DAY_MS,
+      resolveTargets: resolveDesktopAppsCacheTargets,
+    }),
+    makeTargetListRule({
+      id: 'app:telegram-cache',
+      category: 'messaging',
+      label: 'Telegram Desktop Cache',
+      description: 'Hanya folder cache sementara Telegram (> 7 hari); riwayat chat cloud & tdata login tetap utuh.',
+      os: ['macos', 'linux', 'windows'],
+      tier: 2,
+      defaultEnabled: false,
+      neverTouch: 'tdata auth keys, saved downloads',
+      ageMs: 7 * DAY_MS,
+      resolveTargets: resolveTelegramCacheTargets,
+    }),
+    makeTargetListRule({
+      id: 'system:trash-old',
+      category: 'system',
+      label: 'File Lama di Trash / Tempat Sampah (> 30 hari)',
+      description: 'Kosongkan file yang sudah mengendap > 30 hari di Trash (opt-in manual).',
+      os: ['macos', 'linux'],
+      tier: 2,
+      defaultEnabled: false,
+      neverTouch: 'File di Trash <= 30 hari',
+      ageMs: 30 * DAY_MS,
+      resolveTargets: resolveTrashTargets,
+    }),
   ];
 }

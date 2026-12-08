@@ -58,7 +58,7 @@ export function createProjectReportRules() {
 
         const hits = [];
         for (const root of roots) {
-          hits.push(...findLargeBuildArtifacts(root, 2));
+          hits.push(...findLargeBuildArtifacts(root, 4));
         }
         hits.sort((a, b) => b.bytes - a.bytes);
         const totalBytes = hits.reduce((s, h) => s + h.bytes, 0);

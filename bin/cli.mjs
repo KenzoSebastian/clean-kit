@@ -4,11 +4,11 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runCleanup } from '../src/core/cleaner.mjs';
-import { getStorePaths, readJsonSafe, writeJsonAtomic } from '../src/core/config.mjs';
+import { acquireLock, getStorePaths, readJsonSafe, releaseLock, writeJsonAtomic } from '../src/core/config.mjs';
 import { c, formatBytes, formatDisplayDateTime, formatTierBadge, localDateKey } from '../src/core/format.mjs';
 import { detectOsId, getOsLabel, getOsPaths, normalizeOsId, SUPPORTED_OS } from '../src/core/platform.mjs';
 import { scanSystem } from '../src/core/scanner.mjs';
-import { inspectRepoUpdate, pullRepoUpdate, resolvePersistentInstallRoot } from '../src/core/updater.mjs';
+import { inspectRepoUpdate, isEphemeralInstallRoot, pullRepoUpdate, resolvePersistentInstallRoot } from '../src/core/updater.mjs';
 import { getDefaultRuleIds, getRulesForOs } from '../src/rules/index.mjs';
 import { installSchedule, uninstallSchedule } from '../src/scheduler/index.mjs';
 import { installGlobalCommand } from '../src/ui/global-bin.mjs';
@@ -29,13 +29,17 @@ function parseArgs(argv) {
     pullOnly: false,
     setup: false,
     status: false,
+    logs: false,
     listRules: false,
     uninstall: false,
     yes: false,
     help: false,
+    osRaw: null,
     osOverride: null,
     schedule: null,
     extraScanDirs: [],
+    only: [],
+    exclude: [],
   };
   for (const arg of argv) {
     if (arg === '--scan') opts.scan = true;
@@ -48,14 +52,20 @@ function parseArgs(argv) {
     else if (arg === '--pull') opts.pullOnly = true;
     else if (arg === '--setup' || arg === '--reconfigure') opts.setup = true;
     else if (arg === '--status') opts.status = true;
+    else if (arg === '--logs') opts.logs = true;
     else if (arg === '--list-rules') opts.listRules = true;
     else if (arg === '--uninstall') opts.uninstall = true;
     else if (arg === '--schedule') opts.schedule = true;
     else if (arg === '--no-schedule') opts.schedule = false;
     else if (arg === '-y' || arg === '--yes') opts.yes = true;
     else if (arg === '-h' || arg === '--help') opts.help = true;
-    else if (arg.startsWith('--os=')) opts.osOverride = normalizeOsId(arg.slice(5));
+    else if (arg.startsWith('--os=')) {
+      opts.osRaw = arg.slice(5);
+      opts.osOverride = normalizeOsId(opts.osRaw);
+    }
     else if (arg.startsWith('--scan-dir=')) opts.extraScanDirs.push(path.resolve(arg.slice(11)));
+    else if (arg.startsWith('--only=')) opts.only.push(...arg.slice(7).split(',').map((s) => s.trim()).filter(Boolean));
+    else if (arg.startsWith('--exclude=')) opts.exclude.push(...arg.slice(10).split(',').map((s) => s.trim()).filter(Boolean));
   }
   return opts;
 }
@@ -77,7 +87,10 @@ ${c.bold}Opsi:${c.reset}
   --fetch              Cek apakah ada update terbaru di remote GitHub
   --pull               Tarik update terbaru dari remote GitHub sekarang
   --status             Lihat OS, aturan aktif, jadwal, update terakhir, & sisa disk
+  --logs               Tampilkan hingga 40 baris riwayat log pembersihan terakhir
   --list-rules         Tampilkan seluruh aturan pembersihan & tier keamanannya
+  --only=<id1,id2>     Batasi --scan/--clean ke ID aturan tertentu saja
+  --exclude=<id1,id2>  Kecualikan ID aturan tertentu saat --scan/--clean
   --os=macos|linux|win Inspeksi/simulasi aturan untuk OS tertentu
   --scan-dir=<path>    Tambahkan folder workspace ekstra saat --scan (laporan Tier 3)
   --schedule           Pasang jadwal otomatis 00:00 (+ catch-up bangun/nyala pagi)
@@ -137,17 +150,24 @@ function printStatus(osId, paths) {
   const store = getStorePaths(paths.stateDir);
   const config = readJsonSafe(store.configPath, {});
   const state = readJsonSafe(store.statePath, {});
+  const activeCount = Array.isArray(config.enabledRules) ? config.enabledRules.length : getDefaultRuleIds(osId).length;
+  const lastSaved = state.lastFreedBytes ?? state.lastSavedBytes;
+  const totalSaved = state.totalFreedAllTimeBytes ?? lastSaved;
 
   console.log(`\n${c.bold}Status clean-kit (${paths.stateDir})${c.reset}\n`);
   console.log(`Lokasi aplikasi      : ${KIT_ROOT}`);
   console.log(`Sistem operasi       : ${getOsLabel(osId)}`);
-  console.log(`Aturan aktif         : ${(config.enabledRules || []).length || getDefaultRuleIds(osId).length} kategori`);
-  console.log(`Jadwal otomatis      : ${config.scheduleEnabled ? 'aktif (00:00 + catch-up bangun/nyala + auto-pull)' : 'belum dipasang'}`);
+  console.log(`Aturan aktif         : ${activeCount} kategori`);
+  console.log(`Jadwal otomatis      : ${config.scheduleEnabled ? 'aktif (00:00 + catch-up bangun/nyala + auto-pull)' : 'nonaktif'}`);
   console.log(`Terakhir diatur      : ${config.updatedAt ? formatDisplayDateTime(config.updatedAt) : 'belum pernah'}`);
   console.log(`Terakhir cek remote  : ${state.lastFetchAt ? formatDisplayDateTime(state.lastFetchAt) : 'belum pernah'}`);
   console.log(`Terakhir auto-pull   : ${state.lastUpdateAt ? formatDisplayDateTime(state.lastUpdateAt) : 'belum ada update baru'}`);
   console.log(`Terakhir dibersihkan : ${state.lastRunAt ? formatDisplayDateTime(state.lastRunAt) : 'belum pernah'}`);
-  console.log(`Total terakhir hemat : ${state.lastFreedBytes != null ? formatBytes(state.lastFreedBytes) : '0 B'}`);
+  console.log(`Total terakhir hemat : ${lastSaved != null ? formatBytes(lastSaved) : '0 B'}`);
+  if (totalSaved != null) {
+    const runsLabel = state.totalRuns ? ` (${state.totalRuns}x jalan)` : '';
+    console.log(`Total akumulasi hemat: ${formatBytes(totalSaved)}${runsLabel}`);
+  }
 
   if (osId !== 'windows') {
     const df = spawnSync('df', ['-h', '/'], { encoding: 'utf8' });
@@ -162,6 +182,18 @@ function printStatus(osId, paths) {
       for (const l of lines.slice(-5)) console.log(`  ${l}`);
     }
   }
+  console.log('');
+}
+
+function printLogs(stateDir, limit = 40) {
+  const store = getStorePaths(stateDir);
+  if (!fs.existsSync(store.logPath)) {
+    console.log(`\nBelum ada riwayat log di ${store.logPath}\n`);
+    return;
+  }
+  const lines = fs.readFileSync(store.logPath, 'utf8').trim().split('\n').filter(Boolean);
+  console.log(`\n${c.bold}Riwayat Log clean-kit (${store.logPath}):${c.reset}\n`);
+  for (const line of lines.slice(-limit)) console.log(`  ${line}`);
   console.log('');
 }
 
@@ -228,8 +260,13 @@ async function runSetupWizard(opts, hostOsId, paths) {
       enableSchedule = ans;
     }
 
+    const selectedSet = new Set(selectedRules);
+    const selectedBytes = scan.results
+      .filter((r) => selectedSet.has(r.id))
+      .reduce((sum, r) => sum + (Number(r.bytes) || 0), 0);
+
     const ansClean = await confirmPrompt({
-      message: `Jalankan pembersihan pertama sekarang (estimasi ~${formatBytes(scan.summary.totalCleanableBytes)})?`,
+      message: `Jalankan pembersihan pertama sekarang (estimasi ~${formatBytes(selectedBytes)})?`,
       initialValue: false,
     });
     if (ansClean === CANCEL_SYMBOL) { cancel('Setup dibatalkan.'); return; }
@@ -248,19 +285,22 @@ async function runSetupWizard(opts, hostOsId, paths) {
     scheduleRes = installSchedule({
       osId: hostOsId,
       cliEntry: path.join(installRoot, 'bin', 'cli.mjs'),
-      logPath: store.logPath,
+      logPath: path.join(paths.stateDir, 'launchd.log'),
       homeDir: paths.home,
       hour: 0,
       minute: 0,
     });
     logStep(`${c.green}✓ Jadwal otomatis (${scheduleRes.status}):${c.reset} ${scheduleRes.serviceFile}`);
+  } else if (prevConfig.scheduleEnabled) {
+    const unRes = uninstallSchedule({ osId: hostOsId, homeDir: paths.home });
+    logStep(`${c.yellow}• Jadwal otomatis dilepas:${c.reset} ${unRes.serviceFile}`);
   }
 
   writeJsonAtomic(store.configPath, {
     osId: hostOsId,
     enabledRules: selectedRules,
     scheduleEnabled: Boolean(enableSchedule),
-    scheduleService: scheduleRes?.serviceFile || prevConfig.scheduleService || null,
+    scheduleService: enableSchedule ? (scheduleRes?.serviceFile || prevConfig.scheduleService || null) : null,
     updatedAt: new Date().toISOString(),
   });
 
@@ -274,14 +314,31 @@ async function runSetupWizard(opts, hostOsId, paths) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  if (opts.osRaw && !opts.osOverride) {
+    console.error(`${c.red}Error:${c.reset} OS tidak dikenali "${opts.osRaw}". Gunakan macos, linux, atau windows.`);
+    process.exit(1);
+  }
   const hostOsId = detectOsId();
   const targetOsId = opts.osOverride || hostOsId;
   const paths = getOsPaths(targetOsId);
-
   const hostPaths = getOsPaths(hostOsId);
+
   if (opts.help) { printHelp(); return; }
   if (opts.listRules) { printRuleList(targetOsId); return; }
   if (opts.status) { printStatus(hostOsId, hostPaths); return; }
+  if (opts.logs) { printLogs(hostPaths.stateDir); return; }
+
+  if (!opts.fetchOnly && !opts.pullOnly && isEphemeralInstallRoot(KIT_ROOT) && !process.env.CLEAN_KIT_REEXEC) {
+    const persistentRoot = resolvePersistentInstallRoot(KIT_ROOT, hostPaths.stateDir);
+    const persistentCli = path.join(persistentRoot, 'bin', 'cli.mjs');
+    if (persistentRoot !== KIT_ROOT && fs.existsSync(persistentCli)) {
+      execFileSync(process.execPath, [persistentCli, ...process.argv.slice(2)], {
+        stdio: 'inherit',
+        env: { ...process.env, CLEAN_KIT_REEXEC: '1' },
+      });
+      return;
+    }
+  }
 
   if (opts.fetchOnly) {
     const res = inspectRepoUpdate(KIT_ROOT, hostPaths.stateDir);
@@ -319,12 +376,30 @@ async function main() {
 
   if (opts.uninstall) {
     const res = uninstallSchedule({ osId: hostOsId, homeDir: hostPaths.home });
+    const store = getStorePaths(hostPaths.stateDir);
+    if (fs.existsSync(store.configPath)) {
+      const cfg = readJsonSafe(store.configPath, {});
+      writeJsonAtomic(store.configPath, {
+        ...cfg,
+        scheduleEnabled: false,
+        scheduleService: null,
+        updatedAt: new Date().toISOString(),
+      });
+    }
     console.log(`Jadwal otomatis clean-kit dilepas: ${res.serviceFile}`);
     return;
   }
 
   if (opts.scan) {
-    const scan = scanSystem({ paths, osId: targetOsId, force: opts.force, tiers: [1, 2, 3], extraScanDirs: opts.extraScanDirs });
+    const scan = scanSystem({
+      paths,
+      osId: targetOsId,
+      force: opts.force,
+      tiers: [1, 2, 3],
+      extraScanDirs: opts.extraScanDirs,
+      onlyRuleIds: opts.only,
+      excludeRuleIds: opts.exclude,
+    });
     printScanReport(scan);
     return;
   }
@@ -338,14 +413,22 @@ async function main() {
     if (opts.once && !opts.dryRun && !opts.noPull) {
       const store = getStorePaths(hostPaths.stateDir);
       const st = readJsonSafe(store.statePath, {});
-      if (opts.force || st.lastCleanDate !== localDateKey()) {
-        const pullRes = pullRepoUpdate(KIT_ROOT, hostPaths.stateDir);
-        if (pullRes.updated) {
-          console.log(`[${formatDisplayDateTime()}] Auto-pull selesai: ${pullRes.behind} commit baru dari origin/${pullRes.branch}.`);
-          execFileSync(process.execPath, [path.join(KIT_ROOT, 'bin', 'cli.mjs'), ...process.argv.slice(2), '--no-pull'], {
-            stdio: 'inherit',
-          });
-          return;
+      if (opts.force || st.lastAutoPullDate !== localDateKey()) {
+        const pullLock = `${store.lockPath}.pull`;
+        if (acquireLock(pullLock, 5 * 60 * 1000)) {
+          let pullRes = null;
+          try {
+            pullRes = pullRepoUpdate(KIT_ROOT, hostPaths.stateDir, { autoPull: true });
+          } finally {
+            releaseLock(pullLock);
+          }
+          if (pullRes?.updated) {
+            console.log(`[${formatDisplayDateTime()}] Auto-pull selesai: ${pullRes.behind} commit baru dari origin/${pullRes.branch}.`);
+            execFileSync(process.execPath, [path.join(KIT_ROOT, 'bin', 'cli.mjs'), ...process.argv.slice(2), '--no-pull'], {
+              stdio: 'inherit',
+            });
+            return;
+          }
         }
       }
     }
@@ -354,6 +437,8 @@ async function main() {
     const res = runCleanup({
       paths: hostPaths,
       osId: hostOsId,
+      onlyRuleIds: opts.only,
+      excludeRuleIds: opts.exclude,
       dryRun: opts.dryRun,
       force: effectiveForce,
       once: opts.once,
@@ -391,8 +476,9 @@ async function runInstalledMenu(opts, hostOsId, hostPaths) {
 
   intro('clean-kit — Sudah Terpasang');
   logStep(`OS: ${c.bold}${getOsLabel(hostOsId)}${c.reset} · Aturan aktif: ${c.bold}${activeCount}${c.reset} kategori · Jadwal: ${cfg.scheduleEnabled ? `${c.green}aktif${c.reset}` : `${c.yellow}nonaktif${c.reset}`}`);
-  if (st.lastCleanAt) {
-    logStep(`Terakhir dibersihkan: ${formatDisplayDateTime(st.lastCleanAt)} (${formatBytes(st.lastSavedBytes || 0)})`);
+  if (st.lastRunAt) {
+    const saved = st.lastFreedBytes ?? st.lastSavedBytes ?? 0;
+    logStep(`Terakhir dibersihkan: ${formatDisplayDateTime(st.lastRunAt)} (${formatBytes(saved)})`);
   }
   if (newRulesCount > 0) {
     logStep(`${c.cyan}• Info:${c.reset} ada ${newRulesCount} kategori lain tersedia di "--setup".`);
