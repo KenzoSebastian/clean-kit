@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { runCleanup } from '../src/core/cleaner.mjs';
+import { assertSafeDeleteTarget, clearDirectorySafe, DAY_MS } from '../src/core/fs-safe.mjs';
+import { getOsPaths } from '../src/core/platform.mjs';
+import { scanSystem } from '../src/core/scanner.mjs';
+import { buildSystemdUnits } from '../src/scheduler/linux.mjs';
+import { buildLaunchAgentPlist } from '../src/scheduler/macos.mjs';
+import { buildWindowsTaskXml } from '../src/scheduler/windows.mjs';
+
+function makeTempHome() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'clean-kit-test-'));
+}
+
+function touchFile(filePath, content = 'x', ageMs = 0) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, content, 'utf8');
+  if (ageMs > 0) {
+    const t = new Date(Date.now() - ageMs);
+    fs.utimesSync(filePath, t, t);
+  }
+}
+
+test('assertSafeDeleteTarget blocks root, home, and out-of-bounds paths', () => {
+  const home = makeTempHome();
+  try {
+    assert.throws(() => assertSafeDeleteTarget('/', null, home));
+    assert.throws(() => assertSafeDeleteTarget(home, null, home));
+    const allowed = path.join(home, 'Library', 'Caches', 'App');
+    const outside = path.join(home, 'Documents', 'important.txt');
+    assert.throws(() => assertSafeDeleteTarget(outside, allowed, home));
+    assert.equal(assertSafeDeleteTarget(path.join(allowed, 'a.tmp'), allowed, home), path.join(allowed, 'a.tmp'));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('clearDirectorySafe never follows symlinks outside cache boundary', () => {
+  const home = makeTempHome();
+  try {
+    const secretFile = path.join(home, 'Documents', 'secret.txt');
+    const cacheDir = path.join(home, 'Library', 'Caches', 'TestApp');
+    const cacheFile = path.join(cacheDir, 'stale.bin');
+    touchFile(secretFile, 'DO_NOT_DELETE');
+    touchFile(cacheFile, '12345');
+    fs.symlinkSync(path.dirname(secretFile), path.join(cacheDir, 'escape-link'));
+
+    const res = clearDirectorySafe(cacheDir, { dryRun: false, preserveRoot: true, homeDir: home });
+    assert.equal(res.files, 1);
+    assert.equal(fs.existsSync(cacheFile), false);
+    assert.equal(fs.readFileSync(secretFile, 'utf8'), 'DO_NOT_DELETE');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('WhatsApp rule cleans ONLY Caches & Logs while preserving Media, Stickers, and ChatStorage', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', {}, home);
+    const waShared = path.join(paths.groupContainers, 'group.net.whatsapp.WhatsApp.shared');
+    const cacheFile = path.join(waShared, 'Library', 'Caches', 'MediaStreaming', 'chunk.bin');
+    const logFile = path.join(waShared, 'Logs', 'old.log');
+    const mediaFile = path.join(waShared, 'Message', 'Media', '123@g.us', 'photo.jpg');
+    const stickerFile = path.join(waShared, 'stickers', 'pack', 's.webp');
+    const chatDb = path.join(waShared, 'ChatStorage.sqlite');
+
+    touchFile(cacheFile, 'a'.repeat(1024), 5 * DAY_MS);
+    touchFile(logFile, 'b'.repeat(512), 5 * DAY_MS);
+    touchFile(mediaFile, 'PHOTO_KEEP', 30 * DAY_MS);
+    touchFile(stickerFile, 'STICKER_KEEP', 30 * DAY_MS);
+    touchFile(chatDb, 'CHAT_DB_KEEP', 30 * DAY_MS);
+
+    const res = runCleanup({ paths, osId: 'macos', enabledRuleIds: ['app:whatsapp-cache'], dryRun: false, force: false });
+    assert.equal(res.skipped, false);
+    assert.equal(res.totalFiles, 2);
+    assert.equal(fs.existsSync(cacheFile), false);
+    assert.equal(fs.existsSync(logFile), false);
+    assert.equal(fs.readFileSync(mediaFile, 'utf8'), 'PHOTO_KEEP');
+    assert.equal(fs.readFileSync(stickerFile, 'utf8'), 'STICKER_KEEP');
+    assert.equal(fs.readFileSync(chatDb, 'utf8'), 'CHAT_DB_KEEP');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('AI rules preserve .user_uploaded, pinned chats, newest IDE CachedData, and run once per day in --once mode', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', {}, home);
+    const cliRoot = path.join(home, '.gemini', 'antigravity-cli');
+
+    // Old unpinned session (> 7d) with uploaded image + browser video + transcript
+    const oldId = 'old-session-1';
+    touchFile(path.join(cliRoot, 'conversations', `${oldId}.db`), 'OLD_DB', 10 * DAY_MS);
+    touchFile(path.join(cliRoot, 'brain', oldId, '.system_generated', 'logs', 't.jsonl'), 'OLD_LOG', 10 * DAY_MS);
+    touchFile(path.join(cliRoot, 'brain', oldId, 'recording.mp4'), 'OLD_MP4', 3 * DAY_MS);
+    const uploadedImg = path.join(cliRoot, 'brain', oldId, '.user_uploaded', 'me.jpg');
+    touchFile(uploadedImg, 'USER_UPLOAD_KEEP', 10 * DAY_MS);
+
+    // Old pinned session (> 7d) MUST survive
+    const pinId = 'pinned-session-2';
+    touchFile(path.join(cliRoot, 'conversations', `${pinId}.db`), 'PIN_DB', 12 * DAY_MS);
+    touchFile(path.join(cliRoot, 'annotations', `${pinId}.pbtxt`), 'pinned: true\n', 12 * DAY_MS);
+
+    // Two IDE CachedData hashes: keep newest, prune older
+    const ideCached = path.join(paths.appSupport, 'Antigravity IDE', 'CachedData');
+    const oldHashFile = path.join(ideCached, 'hash-old', 'v8.bin');
+    const newHashFile = path.join(ideCached, 'hash-new', 'v8.bin');
+    touchFile(oldHashFile, 'OLD_HASH', 20 * DAY_MS);
+    touchFile(newHashFile, 'NEW_HASH', 1 * DAY_MS);
+    const oldDirTime = new Date(Date.now() - 20 * DAY_MS);
+    fs.utimesSync(path.dirname(oldHashFile), oldDirTime, oldDirTime);
+
+    const enabled = ['ai:browser-recordings', 'ai:old-conversations', 'ai:runtime-logs-and-updaters'];
+    const run1 = runCleanup({ paths, osId: 'macos', enabledRuleIds: enabled, dryRun: false, force: false, once: true });
+    assert.equal(run1.skipped, false);
+    assert.equal(fs.existsSync(path.join(cliRoot, 'conversations', `${oldId}.db`)), false);
+    assert.equal(fs.existsSync(path.join(cliRoot, 'brain', oldId, 'recording.mp4')), false);
+    assert.equal(fs.readFileSync(uploadedImg, 'utf8'), 'USER_UPLOAD_KEEP');
+    assert.equal(fs.existsSync(path.join(cliRoot, 'conversations', `${pinId}.db`)), true);
+    assert.equal(fs.existsSync(oldHashFile), false);
+    assert.equal(fs.existsSync(newHashFile), true);
+
+    // Same calendar day with --once must skip cleanly
+    const run2 = runCleanup({ paths, osId: 'macos', enabledRuleIds: enabled, dryRun: false, force: false, once: true });
+    assert.equal(run2.skipped, true);
+    assert.equal(run2.reason, 'already_cleaned_today');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('Tier 3 project artifacts are never auto-deleted even if requested', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('linux', {}, home);
+    const nmFile = path.join(home, 'project', 'demo', 'node_modules', 'pkg', 'index.js');
+    touchFile(nmFile, 'KEEP_NM', 30 * DAY_MS);
+
+    const res = runCleanup({ paths, osId: 'linux', enabledRuleIds: ['report:project-build-artifacts'], dryRun: false, force: true });
+    assert.equal(res.totalFiles, 0);
+    assert.equal(fs.existsSync(nmFile), true);
+
+    const scan = scanSystem({ paths, osId: 'linux', tiers: [3] });
+    assert.equal(scan.results.length, 1);
+    assert.equal(scan.results[0].tier, 3);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('Cross-OS scheduler builders include midnight + wake/boot catch-up directives', () => {
+  const plist = buildLaunchAgentPlist({ cliEntry: '/app/cli.mjs', logPath: '/tmp/a.log', homeDir: '/Users/demo' });
+  assert.match(plist, /<key>RunAtLoad<\/key>\s*<true\/>/);
+  assert.match(plist, /<key>Hour<\/key>\s*<integer>0<\/integer>/);
+  assert.match(plist, /<key>StartInterval<\/key>/);
+
+  const systemd = buildSystemdUnits({ runtimePath: '/usr/bin/node', cliEntry: '/app/cli.mjs' });
+  assert.match(systemd.timer, /OnCalendar=\*-\*-\* 00:00:00/);
+  assert.match(systemd.timer, /Persistent=true/);
+
+  const xml = buildWindowsTaskXml({ runtimePath: 'C:\\node.exe', cliEntry: 'C:\\clean-kit\\bin\\cli.mjs' });
+  assert.match(xml, /<StartWhenAvailable>true<\/StartWhenAvailable>/);
+  assert.match(xml, /<LogonTrigger>/);
+});

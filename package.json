@@ -1,0 +1,29 @@
+{
+  "name": "clean-kit",
+  "version": "1.0.0",
+  "description": "Cross-OS, modular, safety-first developer & AI-agent storage scanner and scheduled cleaner (macOS, Linux/WSL, Windows)",
+  "type": "module",
+  "bin": {
+    "clean-kit": "./bin/cli.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node ./bin/cli.mjs",
+    "scan": "node ./bin/cli.mjs --scan",
+    "check": "node --check ./bin/cli.mjs ./src/core/*.mjs ./src/rules/*.mjs ./src/scheduler/*.mjs ./src/ui/*.mjs ./tests/*.mjs",
+    "test": "node --test ./tests/*.test.mjs"
+  },
+  "keywords": [
+    "cli",
+    "cleaner",
+    "storage",
+    "developer-tools",
+    "cross-platform",
+    "macos",
+    "linux",
+    "windows"
+  ],
+  "license": "MIT"
+}
