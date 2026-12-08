@@ -27,6 +27,7 @@ function parseArgs(argv) {
     noPull: false,
     fetchOnly: false,
     pullOnly: false,
+    setup: false,
     status: false,
     listRules: false,
     uninstall: false,
@@ -45,6 +46,7 @@ function parseArgs(argv) {
     else if (arg === '--no-pull') opts.noPull = true;
     else if (arg === '--fetch') opts.fetchOnly = true;
     else if (arg === '--pull') opts.pullOnly = true;
+    else if (arg === '--setup' || arg === '--reconfigure') opts.setup = true;
     else if (arg === '--status') opts.status = true;
     else if (arg === '--list-rules') opts.listRules = true;
     else if (arg === '--uninstall') opts.uninstall = true;
@@ -66,7 +68,8 @@ ${c.bold}Penggunaan:${c.reset}
   clean-kit [opsi]
 
 ${c.bold}Opsi:${c.reset}
-  (tanpa opsi)         Jalankan wizard interaktif (pilih OS, scan, centang aturan, pasang jadwal)
+  (tanpa opsi)         Menu aksi (jika sudah terpasang) atau setup wizard (jika baru)
+  --setup              Buka wizard pengaturan ulang OS, aturan, & jadwal
   --scan               Pindai file aman dihapus (Tier 1–3) tanpa menghapus apa pun
   --clean              Bersihkan aturan aktif sekarang (pakai --force untuk sapu semua cache aman)
   --dry-run            Simulasi pembersihan tanpa mengubah/menghapus file
@@ -359,7 +362,117 @@ async function main() {
     return;
   }
 
+  if (!opts.setup && !opts.osOverride && isAlreadyInstalled(hostPaths.stateDir)) {
+    if (!process.stdin.isTTY || opts.yes) {
+      printStatus(hostOsId, hostPaths);
+      console.log(`Sudah terpasang. Jalankan ${c.cyan}clean-kit --setup${c.reset} untuk ubah aturan/jadwal, atau ${c.cyan}clean-kit --help${c.reset} untuk semua opsi.\n`);
+      return;
+    }
+    await runInstalledMenu(opts, hostOsId, hostPaths);
+    return;
+  }
+
   await runSetupWizard(opts, hostOsId, hostPaths);
+}
+
+function isAlreadyInstalled(stateDir) {
+  const store = getStorePaths(stateDir);
+  const cfg = readJsonSafe(store.configPath, {});
+  return Array.isArray(cfg.enabledRules) && cfg.enabledRules.length > 0;
+}
+
+async function runInstalledMenu(opts, hostOsId, hostPaths) {
+  const store = getStorePaths(hostPaths.stateDir);
+  const cfg = readJsonSafe(store.configPath, {});
+  const st = readJsonSafe(store.statePath, {});
+  const allCleanable = getRulesForOs(hostOsId).filter((r) => r.tier <= 2);
+  const activeCount = Array.isArray(cfg.enabledRules) ? cfg.enabledRules.length : 0;
+  const newRulesCount = allCleanable.filter((r) => !cfg.enabledRules?.includes(r.id)).length;
+
+  intro('clean-kit — Sudah Terpasang');
+  logStep(`OS: ${c.bold}${getOsLabel(hostOsId)}${c.reset} · Aturan aktif: ${c.bold}${activeCount}${c.reset} kategori · Jadwal: ${cfg.scheduleEnabled ? `${c.green}aktif${c.reset}` : `${c.yellow}nonaktif${c.reset}`}`);
+  if (st.lastCleanAt) {
+    logStep(`Terakhir dibersihkan: ${formatDisplayDateTime(st.lastCleanAt)} (${formatBytes(st.lastSavedBytes || 0)})`);
+  }
+  if (newRulesCount > 0) {
+    logStep(`${c.cyan}• Info:${c.reset} ada ${newRulesCount} kategori lain tersedia di "--setup".`);
+  }
+
+  const action = await selectOne({
+    message: 'Pilih aksi yang ingin dijalankan:',
+    initialValue: 'scan',
+    items: [
+      { value: 'scan', label: 'Pindai storage aman', hint: '--scan' },
+      { value: 'dry-run', label: 'Simulasi pembersihan', hint: '--dry-run' },
+      { value: 'clean', label: 'Bersihkan sekarang', hint: '--clean' },
+      { value: 'status', label: 'Lihat status, log & disk', hint: '--status' },
+      { value: 'update', label: 'Cek & tarik update GitHub', hint: '--fetch / --pull' },
+      { value: 'setup', label: 'Ubah aturan & jadwal', hint: '--setup' },
+      { value: 'exit', label: 'Keluar', hint: '' },
+    ],
+  });
+
+  if (action === CANCEL_SYMBOL || action === 'exit') {
+    outro('Sampai jumpa!');
+    return;
+  }
+
+  if (action === 'scan') {
+    const scan = scanSystem({ paths: hostPaths, osId: hostOsId, force: opts.force, tiers: [1, 2, 3], extraScanDirs: opts.extraScanDirs });
+    printScanReport(scan);
+    return;
+  }
+
+  if (action === 'dry-run') {
+    const res = runCleanup({ paths: hostPaths, osId: hostOsId, dryRun: true, force: true });
+    printCleanSummary(res);
+    return;
+  }
+
+  if (action === 'clean') {
+    const ok = await confirmPrompt({
+      message: 'Yakin jalankan pembersihan kategori aktif sekarang?',
+      initialValue: false,
+    });
+    if (!ok || ok === CANCEL_SYMBOL) {
+      cancel('Pembersihan dibatalkan.');
+      return;
+    }
+    const res = runCleanup({ paths: hostPaths, osId: hostOsId, dryRun: false, force: true });
+    printCleanSummary(res);
+    return;
+  }
+
+  if (action === 'status') {
+    printStatus(hostOsId, hostPaths);
+    return;
+  }
+
+  if (action === 'update') {
+    const check = inspectRepoUpdate(KIT_ROOT, hostPaths.stateDir);
+    if (!check.ok) {
+      logStep(`${c.yellow}! Tidak bisa cek update:${c.reset} ${check.reason}`);
+      return;
+    }
+    if (check.behind === 0) {
+      outro(`Sudah up-to-date dengan origin/${check.branch}.`);
+      return;
+    }
+    logStep(`Ada ${check.behind} commit baru di origin/${check.branch}:`);
+    for (const line of check.commits) logStep(`  • ${line}`);
+    const pullNow = await confirmPrompt({ message: 'Tarik update sekarang?', initialValue: true });
+    if (!pullNow || pullNow === CANCEL_SYMBOL) {
+      outro('Update ditunda.');
+      return;
+    }
+    const pullRes = pullRepoUpdate(KIT_ROOT, hostPaths.stateDir);
+    outro(pullRes.ok ? `Update selesai (${pullRes.behind} commit ditarik).` : pullRes.reason);
+    return;
+  }
+
+  if (action === 'setup') {
+    await runSetupWizard(opts, hostOsId, hostPaths);
+  }
 }
 
 main().catch((err) => {

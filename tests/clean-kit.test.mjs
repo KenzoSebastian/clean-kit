@@ -222,3 +222,32 @@ test('Updater detects incoming commits, blocks pull on dirty tree, and fast-forw
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('Running clean-kit without args on already-installed non-TTY prints status and preserves config', () => {
+  const home = makeTempHome();
+  try {
+    const stateDir = path.join(home, '.clean-kit');
+    fs.mkdirSync(stateDir, { recursive: true });
+    const originalConfig = {
+      osId: 'macos',
+      enabledRules: ['tmp-logs'],
+      scheduleEnabled: false,
+      updatedAt: '2026-12-08T00:00:00.000Z',
+    };
+    fs.writeFileSync(path.join(stateDir, 'config.json'), JSON.stringify(originalConfig, null, 2), 'utf8');
+
+    const cliPath = path.resolve(import.meta.dirname, '..', 'bin', 'cli.mjs');
+    const out = execFileSync(process.execPath, [cliPath], {
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+      encoding: 'utf8',
+    });
+
+    assert.match(out, /Status clean-kit/);
+    assert.match(out, /clean-kit --setup/);
+
+    const savedAfter = readJsonSafe(path.join(stateDir, 'config.json'), {});
+    assert.deepEqual(savedAfter, originalConfig);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

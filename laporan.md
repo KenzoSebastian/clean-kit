@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-08 16:18 WIB`
+> **Terakhir Diperbarui:** `2026-12-08 16:23 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) selesai dibangun dengan arsitektur zero-dependency Node.js ESM (`bin/cli.mjs` + `src/core/`, `src/rules/`, `src/scheduler/`, `src/ui/`, `tests/`), mendukung auto-pull malam hari serta pengecekan update `--fetch`/`--pull`, lulus seluruh 7/7 automated tests, dan telah dipublikasikan di GitHub (`KenzoSebastian/clean-kit`).
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) selesai dibangun dengan arsitektur zero-dependency Node.js ESM (`bin/cli.mjs` + `src/core/`, `src/rules/`, `src/scheduler/`, `src/ui/`, `tests/`), mendukung menu aksi harian saat sudah terpasang (`--setup` untuk ubah aturan), auto-pull malam hari serta `--fetch`/`--pull`, lulus seluruh 8/8 automated tests, dan dipublikasikan di GitHub (`KenzoSebastian/clean-kit`).
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 3 — Menu Aksi Terpasang & Flag `--setup` (`2026-12-08 16:23 WIB`)
+- **Status:** `COMPLETED ✅`
+- **Agent:** `Antigravity`
+- **Ringkasan:** Mengubah perilaku `clean-kit` tanpa argumen saat sudah terpasang: TTY menampilkan menu aksi harian (`scan`, `dry-run`, `clean`, `status`, `update`, `setup`), non-TTY menampilkan `--status` tanpa menimpa `config.json`, serta menambahkan flag `--setup`/`--reconfigure` dan test #8.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 8/8 (**PASS**), `clean-kit --help` (**PASS**).
+- **Changelog:** [2026-12-08_menu_aksi_dan_setup_flag.md](./.changelog/2026-12-08_menu_aksi_dan_setup_flag.md)
 
 ### Checkpoint 2 — Auto-Pull Malam Hari & `--fetch`/`--pull` (`2026-12-08 16:18 WIB`)
 - **Status:** `COMPLETED ✅`

@@ -31,8 +31,9 @@ npx github:KenzoSebastian/clean-kit#main
 # Atau jalankan dari repo lokal:
 node ./bin/cli.mjs
 
-# Setelah terpasang secara global, gunakan "clean-kit" dari folder mana saja:
+# Setelah terpasang, jalankan "clean-kit" untuk menu aksi harian (atau "--setup" untuk ubah aturan):
 clean-kit
+clean-kit --setup
 
 # 2. Pindai seluruh kategori (Tier 1–3) tanpa menghapus apa pun
 clean-kit --scan
