@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import { runCleanup } from '../src/core/cleaner.mjs';
+import { readJsonSafe } from '../src/core/config.mjs';
 import { assertSafeDeleteTarget, clearDirectorySafe, DAY_MS } from '../src/core/fs-safe.mjs';
 import { getOsPaths } from '../src/core/platform.mjs';
 import { scanSystem } from '../src/core/scanner.mjs';
+import { inspectRepoUpdate, pullRepoUpdate } from '../src/core/updater.mjs';
 import { buildSystemdUnits } from '../src/scheduler/linux.mjs';
 import { buildLaunchAgentPlist } from '../src/scheduler/macos.mjs';
 import { buildWindowsTaskXml } from '../src/scheduler/windows.mjs';
@@ -166,4 +169,56 @@ test('Cross-OS scheduler builders include midnight + wake/boot catch-up directiv
   const xml = buildWindowsTaskXml({ runtimePath: 'C:\\node.exe', cliEntry: 'C:\\clean-kit\\bin\\cli.mjs' });
   assert.match(xml, /<StartWhenAvailable>true<\/StartWhenAvailable>/);
   assert.match(xml, /<LogonTrigger>/);
+});
+
+test('Updater detects incoming commits, blocks pull on dirty tree, and fast-forwards when clean', () => {
+  const root = makeTempHome();
+  try {
+    const bare = path.join(root, 'remote.git');
+    const seed = path.join(root, 'seed');
+    const client = path.join(root, 'client');
+    const stateDir = path.join(root, 'state');
+
+    execFileSync('git', ['init', '--bare', '-b', 'main', bare], { stdio: 'ignore' });
+    execFileSync('git', ['clone', bare, seed], { stdio: 'ignore' });
+    execFileSync('git', ['-C', seed, 'config', 'user.email', 'test@example.com']);
+    execFileSync('git', ['-C', seed, 'config', 'user.name', 'Test']);
+    fs.writeFileSync(path.join(seed, 'README.md'), 'v1\n', 'utf8');
+    execFileSync('git', ['-C', seed, 'add', '.']);
+    execFileSync('git', ['-C', seed, 'commit', '-m', 'init']);
+    execFileSync('git', ['-C', seed, 'push', 'origin', 'main'], { stdio: 'ignore' });
+
+    execFileSync('git', ['clone', bare, client], { stdio: 'ignore' });
+
+    // Upstream pushes v2
+    fs.writeFileSync(path.join(seed, 'README.md'), 'v2\n', 'utf8');
+    execFileSync('git', ['-C', seed, 'add', '.']);
+    execFileSync('git', ['-C', seed, 'commit', '-m', 'feat: update readme']);
+    execFileSync('git', ['-C', seed, 'push', 'origin', 'main'], { stdio: 'ignore' });
+
+    const fetchRes = inspectRepoUpdate(client, stateDir);
+    assert.equal(fetchRes.ok, true);
+    assert.equal(fetchRes.behind, 1);
+    assert.equal(fetchRes.commits.length, 1);
+
+    // Dirty tree must block pull safely
+    fs.writeFileSync(path.join(client, 'local-note.txt'), 'dirty', 'utf8');
+    const blocked = pullRepoUpdate(client, stateDir);
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.dirtyCount, 1);
+    fs.unlinkSync(path.join(client, 'local-note.txt'));
+
+    // Clean tree fast-forwards and records timestamps
+    const pulled = pullRepoUpdate(client, stateDir);
+    assert.equal(pulled.ok, true);
+    assert.equal(pulled.updated, true);
+    assert.equal(pulled.behind, 1);
+    assert.equal(fs.readFileSync(path.join(client, 'README.md'), 'utf8'), 'v2\n');
+
+    const savedState = readJsonSafe(path.join(stateDir, 'state.json'), {});
+    assert.ok(savedState.lastFetchAt);
+    assert.ok(savedState.lastUpdateAt);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

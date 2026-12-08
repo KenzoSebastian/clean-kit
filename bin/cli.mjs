@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runCleanup } from '../src/core/cleaner.mjs';
 import { getStorePaths, readJsonSafe, writeJsonAtomic } from '../src/core/config.mjs';
-import { c, formatBytes, formatDisplayDateTime, formatTierBadge } from '../src/core/format.mjs';
+import { c, formatBytes, formatDisplayDateTime, formatTierBadge, localDateKey } from '../src/core/format.mjs';
 import { detectOsId, getOsLabel, getOsPaths, normalizeOsId, SUPPORTED_OS } from '../src/core/platform.mjs';
 import { scanSystem } from '../src/core/scanner.mjs';
+import { inspectRepoUpdate, pullRepoUpdate, resolvePersistentInstallRoot } from '../src/core/updater.mjs';
 import { getDefaultRuleIds, getRulesForOs } from '../src/rules/index.mjs';
 import { installSchedule, uninstallSchedule } from '../src/scheduler/index.mjs';
 import { installGlobalCommand } from '../src/ui/global-bin.mjs';
@@ -24,6 +24,9 @@ function parseArgs(argv) {
     dryRun: false,
     force: false,
     once: false,
+    noPull: false,
+    fetchOnly: false,
+    pullOnly: false,
     status: false,
     listRules: false,
     uninstall: false,
@@ -39,6 +42,9 @@ function parseArgs(argv) {
     else if (arg === '--dry-run') opts.dryRun = true;
     else if (arg === '--force') opts.force = true;
     else if (arg === '--once') opts.once = true;
+    else if (arg === '--no-pull') opts.noPull = true;
+    else if (arg === '--fetch') opts.fetchOnly = true;
+    else if (arg === '--pull') opts.pullOnly = true;
     else if (arg === '--status') opts.status = true;
     else if (arg === '--list-rules') opts.listRules = true;
     else if (arg === '--uninstall') opts.uninstall = true;
@@ -64,8 +70,10 @@ ${c.bold}Opsi:${c.reset}
   --scan               Pindai file aman dihapus (Tier 1–3) tanpa menghapus apa pun
   --clean              Bersihkan aturan aktif sekarang (pakai --force untuk sapu semua cache aman)
   --dry-run            Simulasi pembersihan tanpa mengubah/menghapus file
-  --once               Mode scheduler harian (maksimal 1x per hari kalender)
-  --status             Lihat OS, aturan aktif, jadwal otomatis, sisa disk, & log terakhir
+  --once               Mode scheduler harian (auto-pull + clean maksimal 1x per hari)
+  --fetch              Cek apakah ada update terbaru di remote GitHub
+  --pull               Tarik update terbaru dari remote GitHub sekarang
+  --status             Lihat OS, aturan aktif, jadwal, update terakhir, & sisa disk
   --list-rules         Tampilkan seluruh aturan pembersihan & tier keamanannya
   --os=macos|linux|win Inspeksi/simulasi aturan untuk OS tertentu
   --scan-dir=<path>    Tambahkan folder workspace ekstra saat --scan (laporan Tier 3)
@@ -128,10 +136,13 @@ function printStatus(osId, paths) {
   const state = readJsonSafe(store.statePath, {});
 
   console.log(`\n${c.bold}Status clean-kit (${paths.stateDir})${c.reset}\n`);
+  console.log(`Lokasi aplikasi      : ${KIT_ROOT}`);
   console.log(`Sistem operasi       : ${getOsLabel(osId)}`);
   console.log(`Aturan aktif         : ${(config.enabledRules || []).length || getDefaultRuleIds(osId).length} kategori`);
-  console.log(`Jadwal otomatis      : ${config.scheduleEnabled ? 'aktif (00:00 + catch-up bangun/nyala)' : 'belum dipasang'}`);
+  console.log(`Jadwal otomatis      : ${config.scheduleEnabled ? 'aktif (00:00 + catch-up bangun/nyala + auto-pull)' : 'belum dipasang'}`);
   console.log(`Terakhir diatur      : ${config.updatedAt ? formatDisplayDateTime(config.updatedAt) : 'belum pernah'}`);
+  console.log(`Terakhir cek remote  : ${state.lastFetchAt ? formatDisplayDateTime(state.lastFetchAt) : 'belum pernah'}`);
+  console.log(`Terakhir auto-pull   : ${state.lastUpdateAt ? formatDisplayDateTime(state.lastUpdateAt) : 'belum ada update baru'}`);
   console.log(`Terakhir dibersihkan : ${state.lastRunAt ? formatDisplayDateTime(state.lastRunAt) : 'belum pernah'}`);
   console.log(`Total terakhir hemat : ${state.lastFreedBytes != null ? formatBytes(state.lastFreedBytes) : '0 B'}`);
 
@@ -149,21 +160,6 @@ function printStatus(osId, paths) {
     }
   }
   console.log('');
-}
-
-function resolvePersistentInstallRoot(currentRoot, stateDir) {
-  const normalized = path.resolve(currentRoot);
-  const isEphemeral =
-    normalized.includes(`${path.sep}_npx${path.sep}`) ||
-    normalized.includes(`${path.sep}node_modules${path.sep}`) ||
-    normalized.startsWith(path.resolve(os.tmpdir()));
-  if (!isEphemeral) return normalized;
-
-  const dest = path.join(stateDir, 'app');
-  fs.rmSync(dest, { recursive: true, force: true });
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.cpSync(normalized, dest, { recursive: true });
-  return dest;
 }
 
 async function runSetupWizard(opts, hostOsId, paths) {
@@ -279,12 +275,47 @@ async function main() {
   const targetOsId = opts.osOverride || hostOsId;
   const paths = getOsPaths(targetOsId);
 
+  const hostPaths = getOsPaths(hostOsId);
   if (opts.help) { printHelp(); return; }
   if (opts.listRules) { printRuleList(targetOsId); return; }
-  if (opts.status) { printStatus(hostOsId, getOsPaths(hostOsId)); return; }
+  if (opts.status) { printStatus(hostOsId, hostPaths); return; }
+
+  if (opts.fetchOnly) {
+    const res = inspectRepoUpdate(KIT_ROOT, hostPaths.stateDir);
+    if (!res.ok) {
+      console.log(`[clean-kit] Tidak bisa cek update: ${res.reason}`);
+      process.exitCode = 1;
+      return;
+    }
+    if (res.behind > 0) {
+      console.log(`[clean-kit] Ada ${res.behind} commit baru di origin/${res.branch}:`);
+      for (const line of res.commits) console.log(`  • ${line}`);
+      console.log('  -> Jalankan "clean-kit --pull" untuk menarik update.');
+    } else {
+      console.log(`[clean-kit] Sudah up-to-date dengan origin/${res.branch} (0 perubahan di remote).`);
+    }
+    if (res.ahead > 0) console.log(`[clean-kit] Catatan: ada ${res.ahead} commit lokal belum di-push.`);
+    if (res.dirtyCount > 0) console.log(`[clean-kit] Catatan: ada ${res.dirtyCount} file lokal belum di-commit.`);
+    return;
+  }
+
+  if (opts.pullOnly) {
+    const res = pullRepoUpdate(KIT_ROOT, hostPaths.stateDir);
+    if (!res.ok) {
+      console.log(`[clean-kit] ${res.reason}`);
+      if (!res.dirtyCount) process.exitCode = 1;
+      return;
+    }
+    if (res.updated) {
+      console.log(`[clean-kit] Update selesai: ${res.behind} commit baru ditarik dari origin/${res.branch}.`);
+    } else {
+      console.log(`[clean-kit] Sudah up-to-date (tidak ada perubahan baru di origin/${res.branch}).`);
+    }
+    return;
+  }
 
   if (opts.uninstall) {
-    const res = uninstallSchedule({ osId: hostOsId, homeDir: getOsPaths(hostOsId).home });
+    const res = uninstallSchedule({ osId: hostOsId, homeDir: hostPaths.home });
     console.log(`Jadwal otomatis clean-kit dilepas: ${res.serviceFile}`);
     return;
   }
@@ -300,9 +331,25 @@ async function main() {
       console.error(`${c.red}Blokir keamanan:${c.reset} tidak bisa menjalankan --clean untuk OS lain (${opts.osOverride}) dari mesin ${hostOsId}.`);
       process.exit(1);
     }
+
+    if (opts.once && !opts.dryRun && !opts.noPull) {
+      const store = getStorePaths(hostPaths.stateDir);
+      const st = readJsonSafe(store.statePath, {});
+      if (opts.force || st.lastCleanDate !== localDateKey()) {
+        const pullRes = pullRepoUpdate(KIT_ROOT, hostPaths.stateDir);
+        if (pullRes.updated) {
+          console.log(`[${formatDisplayDateTime()}] Auto-pull selesai: ${pullRes.behind} commit baru dari origin/${pullRes.branch}.`);
+          execFileSync(process.execPath, [path.join(KIT_ROOT, 'bin', 'cli.mjs'), ...process.argv.slice(2), '--no-pull'], {
+            stdio: 'inherit',
+          });
+          return;
+        }
+      }
+    }
+
     const effectiveForce = opts.force || (!opts.once && opts.clean);
     const res = runCleanup({
-      paths: getOsPaths(hostOsId),
+      paths: hostPaths,
       osId: hostOsId,
       dryRun: opts.dryRun,
       force: effectiveForce,
@@ -312,7 +359,7 @@ async function main() {
     return;
   }
 
-  await runSetupWizard(opts, hostOsId, getOsPaths(hostOsId));
+  await runSetupWizard(opts, hostOsId, hostPaths);
 }
 
 main().catch((err) => {

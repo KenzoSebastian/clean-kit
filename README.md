@@ -44,19 +44,23 @@ clean-kit --dry-run
 # 4. Jalankan pembersihan manual sekarang
 clean-kit --clean
 
-# 5. Lihat status, jadwal otomatis, sisa disk, & log terakhir
+# 5. Cek update terbaru dari GitHub / tarik update sekarang
+clean-kit --fetch
+clean-kit --pull
+
+# 6. Lihat status, jadwal otomatis, update terakhir, & sisa disk
 clean-kit --status
 
-# 6. Lihat daftar aturan untuk OS tertentu
+# 7. Lihat daftar aturan untuk OS tertentu
 clean-kit --list-rules --os=macos
 clean-kit --list-rules --os=linux
 clean-kit --list-rules --os=windows
 
-# 7. Lepas jadwal otomatis background
+# 8. Lepas jadwal otomatis background
 clean-kit --uninstall
 ```
 
-> Saat dijalankan via `npx`, installer otomatis menyalin sumber CLI ke `~/.clean-kit/app` agar tetap berjalan normal meskipun cache `~/.npm/_npx` dibersihkan.
+> Saat dijalankan via `npx`, installer otomatis meng-clone repo ke `~/.clean-kit/app` agar tetap bisa melakukan **auto-pull setiap malam (00:00 + catch-up bangun/nyala pagi)** maupun cek update manual `--fetch` / `--pull` di laptop mana pun.
 
 ---
 
@@ -66,7 +70,7 @@ clean-kit --uninstall
 clean-kit/
 ├── bin/cli.mjs              # Thin CLI router & interactive wizard
 ├── src/
-│   ├── core/                # platform, fs-safe (anti-symlink/boundary), scanner, cleaner, config, format
+│   ├── core/                # platform, fs-safe (anti-symlink/boundary), scanner, cleaner, updater, config, format
 │   ├── rules/               # 1 domain = 1 modul lintas OS (dev-caches, browsers, ai-agents, messaging, projects-report)
 │   ├── scheduler/           # Installer jadwal lintas OS (macos.mjs, linux.mjs, windows.mjs)
 │   └── ui/                  # Zero-dep interactive TUI prompts & installer perintah global

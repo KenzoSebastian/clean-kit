@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-08 15:45 WIB`
+> **Terakhir Diperbarui:** `2026-12-08 16:18 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) selesai dibangun dengan arsitektur zero-dependency Node.js ESM (`bin/cli.mjs` + `src/core/`, `src/rules/`, `src/scheduler/`, `src/ui/`, `tests/`), lulus seluruh pemeriksaan syntax dan 6/6 automated tests, sudah terpasang aktif secara global di mesin lokal menggantikan skrip monolitik lama, dan telah disetujui untuk dipublikasikan ke GitHub.
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) selesai dibangun dengan arsitektur zero-dependency Node.js ESM (`bin/cli.mjs` + `src/core/`, `src/rules/`, `src/scheduler/`, `src/ui/`, `tests/`), mendukung auto-pull malam hari serta pengecekan update `--fetch`/`--pull`, lulus seluruh 7/7 automated tests, dan telah dipublikasikan di GitHub (`KenzoSebastian/clean-kit`).
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 2 — Auto-Pull Malam Hari & `--fetch`/`--pull` (`2026-12-08 16:18 WIB`)
+- **Status:** `COMPLETED ✅`
+- **Agent:** `Antigravity`
+- **Ringkasan:** Menambahkan `src/core/updater.mjs` (Git-backed `npx` install ke `~/.clean-kit/app`, `inspectRepoUpdate`, `pullRepoUpdate`), flag CLI `--fetch` & `--pull`, auto-pull 1x/hari saat jadwal `00:00`/bangun, timestamp update di `--status`, dan test Git sandbox.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 7/7 (**PASS**), `clean-kit --fetch`/`--pull`/`--status` (**PASS**).
+- **Changelog:** [2026-12-08_auto_pull_dan_cek_update.md](./.changelog/2026-12-08_auto_pull_dan_cek_update.md)
 
 ### Checkpoint 1 — Inisialisasi `clean-kit` Modular Lintas OS (`2026-12-08 15:35 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-08 15:45 WIB`)*
