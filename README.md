@@ -75,7 +75,7 @@ clean-kit/
 ├── bin/cli.mjs              # Thin CLI router & interactive wizard
 ├── src/
 │   ├── core/                # platform, fs-safe (anti-symlink/boundary), scanner, cleaner, updater, config, format
-│   ├── rules/               # 1 domain = 1 modul lintas OS (dev-caches, browsers, ai-agents, messaging, projects-report)
+│   ├── rules/               # 1 domain = 1 modul lintas OS (dev-caches, browsers, ai-agents, ai-ecosystem, messaging, projects-report)
 │   ├── scheduler/           # Installer jadwal lintas OS (macos.mjs, linux.mjs, windows.mjs)
 │   └── ui/                  # Zero-dep interactive TUI prompts & installer perintah global
 └── tests/                   # Automated unit & safety integration tests (node --test)

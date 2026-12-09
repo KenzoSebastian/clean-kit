@@ -363,3 +363,154 @@ test('CLI handles invalid --os loudly and supports --logs & --only scan filterin
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('AI runtime rule prunes old .system_generated dumps & .db.bak while keeping recent session dumps and user plans intact', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', process.env, home);
+    const cid = 'test-session-123';
+    const oldLog = path.join(home, '.gemini', 'antigravity-cli', 'brain', cid, '.system_generated', 'logs', 'transcript_full.jsonl');
+    const recentLog = path.join(home, '.gemini', 'antigravity-cli', 'brain', cid, '.system_generated', 'logs', 'active.jsonl');
+    const planDoc = path.join(home, '.gemini', 'antigravity-cli', 'brain', cid, 'PLAN.md');
+    const uploadedImg = path.join(home, '.gemini', 'antigravity-cli', 'brain', cid, '.user_uploaded', 'ref.png');
+    const bakDb = path.join(home, '.gemini', 'antigravity-cli', 'conversation_summaries.db.bak');
+
+    touchFile(oldLog, 'old-dump-data', 5 * DAY_MS);
+    touchFile(recentLog, 'active-dump', 2 * 60 * 60 * 1000);
+    touchFile(planDoc, '# Plan', 10 * DAY_MS);
+    touchFile(uploadedImg, 'png', 20 * DAY_MS);
+    touchFile(bakDb, 'bak', 10 * DAY_MS);
+
+    const res = runCleanup({
+      paths,
+      osId: 'macos',
+      enabledRuleIds: ['ai:runtime-logs-and-updaters'],
+      force: true,
+    });
+    assert.equal(res.skipped, false);
+    assert.equal(fs.existsSync(oldLog), false);
+    assert.equal(fs.existsSync(bakDb), false);
+    assert.equal(fs.existsSync(recentLog), true);
+    assert.equal(fs.existsSync(planDoc), true);
+    assert.equal(fs.existsSync(uploadedImg), true);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('Multi-AI CLI & IDE cache rules clean caches/logs safely while protecting auth, settings, MEMORY.md, cascade, and Gemini tmp chats', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', process.env, home);
+
+    // Safe-to-delete targets
+    const claudeDebug = path.join(home, '.claude', 'debug', 'trace.log');
+    const claudeNodeCache = path.join(home, 'Library', 'Caches', 'claude-cli-nodejs', 'mcp.log');
+    const codexCache = path.join(home, '.codex', 'cache', 'web.bin');
+    const codexLogSqlite = path.join(home, '.codex', 'logs_2026.sqlite');
+    const opencodeCache = path.join(home, '.cache', 'opencode', 'pkg.tgz');
+    const opencodeLog = path.join(home, '.local', 'share', 'opencode', 'log', 'run.log');
+    const copilotLog = path.join(home, '.copilot', 'logs', 'cli.log');
+    const cursorOldCache = path.join(home, 'Library', 'Application Support', 'Cursor', 'Cache', 'Cache_Data', 'f_001');
+    const cursorOldHash = path.join(home, 'Library', 'Application Support', 'Cursor', 'CachedData', 'hash-old', 'v8.bin');
+    const cursorNewHash = path.join(home, 'Library', 'Application Support', 'Cursor', 'CachedData', 'hash-new', 'v8.bin');
+    const zedCache = path.join(home, 'Library', 'Caches', 'Zed', 'shader.bin');
+
+    // Strictly protected files (MUST NOT BE TOUCHED)
+    const claudeJson = path.join(home, '.claude.json');
+    const claudeSettings = path.join(home, '.claude', 'settings.json');
+    const claudeMemory = path.join(home, '.claude', 'projects', 'abc', 'memory', 'MEMORY.md');
+    const codexAuth = path.join(home, '.codex', 'auth.json');
+    const opencodeAuth = path.join(home, '.local', 'share', 'opencode', 'auth.json');
+    const opencodeDb = path.join(home, '.local', 'share', 'opencode', 'opencode.db');
+    const geminiTmpChat = path.join(home, '.gemini', 'tmp', 'proj123', 'chats', 'session.json');
+    const windsurfCascade = path.join(home, '.codeium', 'windsurf', 'cascade', 'history.pb');
+    const cursorSettings = path.join(home, 'Library', 'Application Support', 'Cursor', 'User', 'settings.json');
+
+    touchFile(claudeDebug, 'dbg', 5 * DAY_MS);
+    touchFile(claudeNodeCache, 'mcp', 5 * DAY_MS);
+    touchFile(codexCache, 'cache', 5 * DAY_MS);
+    touchFile(codexLogSqlite, 'sql', 5 * DAY_MS);
+    touchFile(opencodeCache, 'oc', 5 * DAY_MS);
+    touchFile(opencodeLog, 'log', 5 * DAY_MS);
+    touchFile(copilotLog, 'cp', 5 * DAY_MS);
+    touchFile(cursorOldCache, 'cur', 5 * DAY_MS);
+    touchFile(cursorOldHash, 'old-v8', 10 * DAY_MS);
+    touchFile(cursorNewHash, 'new-v8', 1 * DAY_MS);
+    const oldHashDir = path.dirname(cursorOldHash);
+    const oldT = new Date(Date.now() - 10 * DAY_MS);
+    fs.utimesSync(oldHashDir, oldT, oldT);
+    touchFile(zedCache, 'zed', 5 * DAY_MS);
+
+    for (const protectedFile of [
+      claudeJson, claudeSettings, claudeMemory, codexAuth,
+      opencodeAuth, opencodeDb, geminiTmpChat, windsurfCascade, cursorSettings,
+    ]) {
+      touchFile(protectedFile, 'KEEP_ME', 30 * DAY_MS);
+    }
+
+    const res = runCleanup({
+      paths,
+      osId: 'macos',
+      enabledRuleIds: ['ai:cli-agents-cache', 'ai:ide-editors-cache'],
+      force: true,
+    });
+
+    assert.equal(res.skipped, false);
+    for (const cleaned of [
+      claudeDebug, claudeNodeCache, codexCache, codexLogSqlite,
+      opencodeCache, opencodeLog, copilotLog, cursorOldCache, cursorOldHash, zedCache,
+    ]) {
+      assert.equal(fs.existsSync(cleaned), false, `expected cleaned: ${cleaned}`);
+    }
+    assert.equal(fs.existsSync(cursorNewHash), true, 'newest CachedData hash must be preserved');
+    for (const kept of [
+      claudeJson, claudeSettings, claudeMemory, codexAuth,
+      opencodeAuth, opencodeDb, geminiTmpChat, windsurfCascade, cursorSettings,
+    ]) {
+      assert.equal(fs.existsSync(kept), true, `protected file must remain: ${kept}`);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('Opt-in ai:agents-old-checkpoints prunes >14d Claude file-history, Codex sessions, and Cline/Roo tasks while keeping recent tasks', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', process.env, home);
+    const oldFh = path.join(home, '.claude', 'file-history', 'snap-old.txt');
+    const newFh = path.join(home, '.claude', 'file-history', 'snap-new.txt');
+    const oldCodexSess = path.join(home, '.codex', 'sessions', '2026', 'rollout-old.jsonl');
+    const newCodexSess = path.join(home, '.codex', 'sessions', '2026', 'rollout-new.jsonl');
+    const oldRooTaskFile = path.join(home, 'Library', 'Application Support', 'Code', 'User', 'globalStorage', 'rooveterinaryinc.roo-cline', 'tasks', 'task-old', 'shadow.pack');
+    const newRooTaskFile = path.join(home, 'Library', 'Application Support', 'Code', 'User', 'globalStorage', 'rooveterinaryinc.roo-cline', 'tasks', 'task-active', 'shadow.pack');
+
+    touchFile(oldFh, 'old', 20 * DAY_MS);
+    touchFile(newFh, 'new', 2 * DAY_MS);
+    touchFile(oldCodexSess, 'old', 20 * DAY_MS);
+    touchFile(newCodexSess, 'new', 2 * DAY_MS);
+    touchFile(oldRooTaskFile, 'old-git', 20 * DAY_MS);
+    const oldTaskDir = path.dirname(oldRooTaskFile);
+    const oldT = new Date(Date.now() - 20 * DAY_MS);
+    fs.utimesSync(oldTaskDir, oldT, oldT);
+    touchFile(newRooTaskFile, 'new-git', 1 * DAY_MS);
+
+    const res = runCleanup({
+      paths,
+      osId: 'macos',
+      enabledRuleIds: ['ai:agents-old-checkpoints'],
+      force: true,
+    });
+
+    assert.equal(res.skipped, false);
+    assert.equal(fs.existsSync(oldFh), false);
+    assert.equal(fs.existsSync(oldCodexSess), false);
+    assert.equal(fs.existsSync(oldRooTaskFile), false);
+    assert.equal(fs.existsSync(newFh), true);
+    assert.equal(fs.existsSync(newCodexSess), true);
+    assert.equal(fs.existsSync(newRooTaskFile), true);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

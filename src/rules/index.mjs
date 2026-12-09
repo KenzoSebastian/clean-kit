@@ -1,4 +1,5 @@
 import { createAiAgentRules } from './ai-agents.mjs';
+import { createAiEcosystemRules } from './ai-ecosystem.mjs';
 import { createBrowserRules } from './browsers.mjs';
 import { createDevCacheRules } from './dev-caches.mjs';
 import { createMessagingRules } from './messaging.mjs';
@@ -9,6 +10,7 @@ export function getAllRules() {
     ...createDevCacheRules(),
     ...createBrowserRules(),
     ...createAiAgentRules(),
+    ...createAiEcosystemRules(),
     ...createMessagingRules(),
     ...createProjectReportRules(),
   ];

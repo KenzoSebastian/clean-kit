@@ -301,6 +301,51 @@ export function createAiAgentRules() {
           skippedLocked += r.skippedLocked;
         }
 
+        // 5. Dump internal .system_generated/{logs,steps,tasks,messages} (> 3 hari; jaga >= 24 jam bahkan saat --force)
+        const brainDir = path.join(ctx.paths.home, '.gemini', 'antigravity-cli', 'brain');
+        const dumpMaxAge = ctx.force ? DAY_MS : 3 * DAY_MS;
+        if (fs.existsSync(brainDir)) {
+          for (const ent of fs.readdirSync(brainDir, { withFileTypes: true })) {
+            if (!ent.isDirectory()) continue;
+            const sysGenDir = path.join(brainDir, ent.name, '.system_generated');
+            if (!fs.existsSync(sysGenDir) || isSymlink(sysGenDir)) continue;
+            for (const sub of ['logs', 'steps', 'tasks', 'messages']) {
+              const target = path.join(sysGenDir, sub);
+              if (!fs.existsSync(target) || isSymlink(target)) continue;
+              available = true;
+              const r = pruneFilesOlderThan(target, dumpMaxAge, {
+                nowMs: ctx.nowMs,
+                dryRun: ctx.dryRun,
+                preserveRoot: true,
+                allowedBase: sysGenDir,
+                homeDir: ctx.paths.home,
+              });
+              bytes += r.bytes;
+              files += r.files;
+              skippedLocked += r.skippedLocked;
+            }
+          }
+        }
+
+        // 6. Backup conversation_summaries.db.bak (> 3 hari)
+        for (const subDir of ['antigravity-cli', 'antigravity']) {
+          const bakPath = path.join(ctx.paths.home, '.gemini', subDir, 'conversation_summaries.db.bak');
+          if (!fs.existsSync(bakPath) || isSymlink(bakPath)) continue;
+          available = true;
+          try {
+            const st = fs.lstatSync(bakPath);
+            if (!ctx.force && ctx.nowMs - st.mtimeMs <= 3 * DAY_MS) continue;
+            if (!ctx.dryRun) {
+              assertSafeDeleteTarget(bakPath, path.dirname(bakPath), ctx.paths.home);
+              fs.unlinkSync(bakPath);
+            }
+            bytes += st.size;
+            files += 1;
+          } catch {
+            skippedLocked += 1;
+          }
+        }
+
         return { available, bytes, files, skippedLocked };
       },
     },

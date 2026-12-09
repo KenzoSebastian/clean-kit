@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-08 17:09 WIB`
+> **Terakhir Diperbarui:** `2026-12-09 13:20 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) telah diperbaiki untuk seluruh 8 temuan edge cases dan diperluas menjadi 20 aturan macOS (plus dukungan Playwright/Puppeteer, Xcode/Gradle/Go, Firefox, Discord/Slack/Spotify, Telegram cache, Trash >30h, `--logs`, `--only`/`--exclude`, dan akumulasi penghematan), lulus seluruh 11/11 automated tests, dan telah disetujui.
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini mendukung 23 aturan macOS termasuk pembersihan dump `.system_generated` & `.db.bak` Antigravity serta 3 aturan lintas AI agents/IDEs (Claude Code, Codex, OpenCode, Copilot, Cursor, Windsurf, VS Code, Trae, Kiro, Zed, Cline/Roo Code), lulus seluruh 14/14 automated tests, dan ter-push ke `KenzoSebastian/clean-kit`.
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 5 — Pembersihan `.system_generated` & Multi-AI Agents (`2026-12-09 13:20 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-09 13:18 WIB`)*
+- **Agent:** `Antigravity`
+- **Ringkasan:** Menambahkan pembersihan `.system_generated/{logs,steps,tasks,messages}` & `.db.bak` pada `ai-agents.mjs`, serta modul baru `src/rules/ai-ecosystem.mjs` (`ai:cli-agents-cache`, `ai:ide-editors-cache`, `ai:agents-old-checkpoints`) + test #12–#14.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 14/14 (**PASS**), `ZERO_LEAKAGE_OK` (**PASS**).
+- **Changelog:** [2026-12-09_bersih_system_generated_dan_bak.md](./.changelog/2026-12-09_bersih_system_generated_dan_bak.md)
 
 ### Checkpoint 4 — Perbaikan 8 Edge Cases & Fitur Baru (`2026-12-08 17:08 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-08 17:09 WIB`)*
