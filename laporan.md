@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-09 22:24 WIB`
+> **Terakhir Diperbarui:** `2026-12-09 22:30 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini melindungi seluruh perangkat (termasuk yang sudah memiliki `config.json` lama) dengan menandai `ai:old-conversations` sebagai `defaultEnabled: false` & `explicitOnly: true`, lulus seluruh 14/14 automated tests, dan ter-push ke `KenzoSebastian/clean-kit`.
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini menampilkan daftar lengkap ID & deskripsi aturan langsung di `clean-kit --help`, lulus seluruh 14/14 automated tests, dan telah disetujui.
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 7 — Daftar ID & Deskripsi Aturan di `--help` (`2026-12-09 22:28 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-09 22:30 WIB`)*
+- **Agent:** `Antigravity`
+- **Ringkasan:** Memperbarui `printHelp(osId)` dan `printRuleList(osId)` di `bin/cli.mjs` agar langsung menampilkan daftar ID aturan, badge Tier, tag `[khusus --only]`, dan deskripsi untuk dipakai bersama `--only` / `--exclude`.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 14/14 (**PASS**), `clean-kit --help` (**PASS**).
+- **Changelog:** [2026-12-09_help_list_rule_ids.md](./.changelog/2026-12-09_help_list_rule_ids.md)
 
 ### Checkpoint 6 — Proteksi `explicitOnly` untuk `ai:old-conversations` (`2026-12-09 22:24 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-09 22:23 WIB`)*
@@ -36,17 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 8/8 (**PASS**), `clean-kit --help` (**PASS**).
 - **Changelog:** [2026-12-08_menu_aksi_dan_setup_flag.md](./.changelog/2026-12-08_menu_aksi_dan_setup_flag.md)
 
-### Checkpoint 2 — Auto-Pull Malam Hari & `--fetch`/`--pull` (`2026-12-08 16:18 WIB`)
-- **Status:** `COMPLETED ✅`
-- **Agent:** `Antigravity`
-- **Ringkasan:** Menambahkan `src/core/updater.mjs` (Git-backed `npx` install ke `~/.clean-kit/app`, `inspectRepoUpdate`, `pullRepoUpdate`), flag CLI `--fetch` & `--pull`, auto-pull 1x/hari saat jadwal `00:00`/bangun, timestamp update di `--status`, dan test Git sandbox.
-- **Verifikasi:** `npm run check` (**PASS**), `npm test` 7/7 (**PASS**), `clean-kit --fetch`/`--pull`/`--status` (**PASS**).
-- **Changelog:** [2026-12-08_auto_pull_dan_cek_update.md](./.changelog/2026-12-08_auto_pull_dan_cek_update.md)
-
 ## Arsip Checkpoint Lama
 
 | Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
 | :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 2 | `2026-12-08 16:18` | Auto-pull malam hari & flag `--fetch`/`--pull` + `updater.mjs` | `COMPLETED ✅` | [2026-12-08_auto_pull_dan_cek_update.md](./.changelog/2026-12-08_auto_pull_dan_cek_update.md) |
 | Checkpoint 1 | `2026-12-08 15:35` | Inisialisasi `clean-kit` modular lintas OS + 6 safety tests | `COMPLETED ✅` | [2026-12-08_inisialisasi_clean_kit_modular.md](./.changelog/2026-12-08_inisialisasi_clean_kit_modular.md) |
 
 ## Tindak Lanjut Berikutnya

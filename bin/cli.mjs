@@ -70,7 +70,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-function printHelp() {
+function printHelp(osId) {
   console.log(`
 ${c.bold}clean-kit${c.reset} — Pemindai & Pembersih Storage Lintas OS (macOS, Linux/WSL, Windows)
 
@@ -97,15 +97,24 @@ ${c.bold}Opsi:${c.reset}
   --no-schedule        Lewati pemasangan jadwal otomatis saat setup
   --uninstall          Lepas jadwal otomatis background di OS aktif
   -y, --yes            Lewati prompt interaktif saat setup (pakai default aman)
-  -h, --help           Tampilkan bantuan ini
-`);
+  -h, --help           Tampilkan bantuan ini`);
+
+  const rules = getRulesForOs(osId);
+  console.log(`\n${c.bold}Daftar ID Aturan untuk ${getOsLabel(osId)} (${rules.length} aturan, pakai di --only / --exclude):${c.reset}`);
+  for (const r of rules) {
+    const explicitTag = r.explicitOnly ? ` ${c.yellow}[khusus --only]${c.reset}` : '';
+    console.log(`  ${c.cyan}${r.id}${c.reset} ${formatTierBadge(r.tier)}${explicitTag}`);
+    console.log(`    ${c.dim}${r.description}${c.reset}`);
+  }
+  console.log('');
 }
 
 function printRuleList(osId) {
   const rules = getRulesForOs(osId);
   console.log(`\n${c.bold}Daftar Aturan clean-kit untuk ${getOsLabel(osId)} (${rules.length} aturan):${c.reset}\n`);
   for (const r of rules) {
-    console.log(`  • ${c.bold}${r.id}${c.reset} — ${r.label} ${formatTierBadge(r.tier)}`);
+    const explicitTag = r.explicitOnly ? ` ${c.yellow}[khusus --only]${c.reset}` : '';
+    console.log(`  • ${c.bold}${r.id}${c.reset} — ${r.label} ${formatTierBadge(r.tier)}${explicitTag}`);
     console.log(`    ${c.dim}${r.description}${c.reset}`);
     if (r.neverTouch) console.log(`    ${c.dim}Dilindungi: ${r.neverTouch}${c.reset}`);
   }
@@ -327,7 +336,7 @@ async function main() {
   const paths = getOsPaths(targetOsId);
   const hostPaths = getOsPaths(hostOsId);
 
-  if (opts.help) { printHelp(); return; }
+  if (opts.help) { printHelp(targetOsId); return; }
   if (opts.listRules) { printRuleList(targetOsId); return; }
   if (opts.status) { printStatus(hostOsId, hostPaths); return; }
   if (opts.logs) { printLogs(hostPaths.stateDir); return; }
