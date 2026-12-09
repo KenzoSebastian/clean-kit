@@ -79,7 +79,10 @@ export function runCleanup({
       for (const id of excludeRuleIds) activeIds.delete(id);
     }
 
-    const eligibleRules = getRulesForOs(osId).filter((r) => r.tier <= 2 && activeIds.has(r.id) && typeof r.clean === 'function');
+    const isExplicitOnlyRun = Array.isArray(onlyRuleIds) && onlyRuleIds.length > 0;
+    const eligibleRules = getRulesForOs(osId).filter(
+      (r) => r.tier <= 2 && activeIds.has(r.id) && (!r.explicitOnly || isExplicitOnlyRun) && typeof r.clean === 'function'
+    );
     const ctx = { paths, osId, nowMs: now.getTime(), dryRun, force };
 
     const items = [];

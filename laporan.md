@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-09 13:20 WIB`
+> **Terakhir Diperbarui:** `2026-12-09 22:24 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini mendukung 23 aturan macOS termasuk pembersihan dump `.system_generated` & `.db.bak` Antigravity serta 3 aturan lintas AI agents/IDEs (Claude Code, Codex, OpenCode, Copilot, Cursor, Windsurf, VS Code, Trae, Kiro, Zed, Cline/Roo Code), lulus seluruh 14/14 automated tests, dan ter-push ke `KenzoSebastian/clean-kit`.
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini melindungi seluruh perangkat (termasuk yang sudah memiliki `config.json` lama) dengan menandai `ai:old-conversations` sebagai `defaultEnabled: false` & `explicitOnly: true`, lulus seluruh 14/14 automated tests, dan ter-push ke `KenzoSebastian/clean-kit`.
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 6 — Proteksi `explicitOnly` untuk `ai:old-conversations` (`2026-12-09 22:24 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-09 22:23 WIB`)*
+- **Agent:** `Antigravity`
+- **Ringkasan:** Menandai `ai:old-conversations` sebagai `defaultEnabled: false` & `explicitOnly: true` di `ai-agents.mjs` + guard di `cleaner.mjs` agar hanya jalan via `--only=ai:old-conversations` sehingga seluruh perangkat yang auto-pull langsung aman tanpa setup ulang.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 14/14 (**PASS**), `clean-kit --status` (**PASS**).
+- **Changelog:** [2026-12-09_disable_default_old_conversations.md](./.changelog/2026-12-09_disable_default_old_conversations.md)
 
 ### Checkpoint 5 — Pembersihan `.system_generated` & Multi-AI Agents (`2026-12-09 13:20 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-09 13:18 WIB`)*
@@ -36,12 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 7/7 (**PASS**), `clean-kit --fetch`/`--pull`/`--status` (**PASS**).
 - **Changelog:** [2026-12-08_auto_pull_dan_cek_update.md](./.changelog/2026-12-08_auto_pull_dan_cek_update.md)
 
-### Checkpoint 1 — Inisialisasi `clean-kit` Modular Lintas OS (`2026-12-08 15:35 WIB`)
-- **Status:** `COMPLETED ✅` *(Approved: `2026-12-08 15:45 WIB`)*
-- **Agent:** `Antigravity`
-- **Ringkasan:** Pemecahan skrip pembersih monolitik menjadi CLI modular umum bergaya `agent-kit` lengkap dengan 3 tier keamanan, wizard interaktif pemilih OS & aturan, proteksi instalasi persisten `npx` (`~/.clean-kit/app`), `--scan`, scheduler 00:00 + catch-up (macOS/Linux/Windows), dan 6 automated safety tests.
-- **Verifikasi:** `npm run check` (**PASS**), `npm test` 6/6 (**PASS**), `plutil -lint` (**PASS**), `clean-kit --scan`/`--dry-run`/`--status` (**PASS**).
-- **Changelog:** [2026-12-08_inisialisasi_clean_kit_modular.md](./.changelog/2026-12-08_inisialisasi_clean_kit_modular.md)
+## Arsip Checkpoint Lama
+
+| Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
+| :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 1 | `2026-12-08 15:35` | Inisialisasi `clean-kit` modular lintas OS + 6 safety tests | `COMPLETED ✅` | [2026-12-08_inisialisasi_clean_kit_modular.md](./.changelog/2026-12-08_inisialisasi_clean_kit_modular.md) |
 
 ## Tindak Lanjut Berikutnya
 - Repositori siap digunakan via `npx github:KenzoSebastian/clean-kit#main` di perangkat macOS, Linux/WSL, maupun Windows.

@@ -121,12 +121,20 @@ test('AI rules preserve .user_uploaded, pinned chats, newest IDE CachedData, and
     const enabled = ['ai:browser-recordings', 'ai:old-conversations', 'ai:runtime-logs-and-updaters'];
     const run1 = runCleanup({ paths, osId: 'macos', enabledRuleIds: enabled, dryRun: false, force: false, once: true });
     assert.equal(run1.skipped, false);
-    assert.equal(fs.existsSync(path.join(cliRoot, 'conversations', `${oldId}.db`)), false);
+    // Legacy config containing ai:old-conversations must NOT auto-delete .db during normal/scheduled runs
+    assert.equal(fs.existsSync(path.join(cliRoot, 'conversations', `${oldId}.db`)), true);
     assert.equal(fs.existsSync(path.join(cliRoot, 'brain', oldId, 'recording.mp4')), false);
     assert.equal(fs.readFileSync(uploadedImg, 'utf8'), 'USER_UPLOAD_KEEP');
     assert.equal(fs.existsSync(path.join(cliRoot, 'conversations', `${pinId}.db`)), true);
     assert.equal(fs.existsSync(oldHashFile), false);
     assert.equal(fs.existsSync(newHashFile), true);
+
+    // Explicit --only=ai:old-conversations still works while preserving pinned chats & .user_uploaded
+    const explicitRun = runCleanup({ paths, osId: 'macos', onlyRuleIds: ['ai:old-conversations'], dryRun: false, force: false });
+    assert.equal(explicitRun.skipped, false);
+    assert.equal(fs.existsSync(path.join(cliRoot, 'conversations', `${oldId}.db`)), false);
+    assert.equal(fs.readFileSync(uploadedImg, 'utf8'), 'USER_UPLOAD_KEEP');
+    assert.equal(fs.existsSync(path.join(cliRoot, 'conversations', `${pinId}.db`)), true);
 
     // Same calendar day with --once must skip cleanly
     const run2 = runCleanup({ paths, osId: 'macos', enabledRuleIds: enabled, dryRun: false, force: false, once: true });

@@ -104,10 +104,11 @@ export function createAiAgentRules() {
       id: 'ai:old-conversations',
       category: 'ai-agents',
       label: 'Riwayat Sesi & Log Teks AI Lama (> 7 hari)',
-      description: 'Hapus .db & log teks sesi > 7 hari (skip pinned/starred; semua gambar .user_uploaded/ & media tetap utuh).',
+      description: 'Opt-in manual: hapus .db & log teks sesi > 7 hari (perhatian: judul di sidebar bisa tertinggal; disarankan hapus lewat UI/agy conversations clean).',
       os: ['macos', 'linux', 'windows'],
       tier: 2,
-      defaultEnabled: true,
+      defaultEnabled: false,
+      explicitOnly: true,
       neverTouch: 'Sesi 7 hari terakhir, pinned/starred, .user_uploaded/, config/, bin/',
       scan(ctx) {
         return this.clean({ ...ctx, dryRun: true });
