@@ -82,3 +82,36 @@ fi
   const { updatedRc } = ensureUnixShellPath(targetBinDir);
   return { binPath: wrapperPath, updatedRc };
 }
+
+/**
+ * On macOS, overrides system `osxkeychain` with `gh auth git-credential` when logged in
+ * so nightly auto-pull daemons do not trigger macOS Keychain password pop-ups.
+ */
+export function ensureMacosGhCredentialHelper({ platform = process.platform, exec = spawnSync } = {}) {
+  if (platform !== 'darwin') return { updated: false, reason: 'not_macos' };
+
+  const ghStatus = exec('gh', ['auth', 'status'], { encoding: 'utf8', stdio: 'ignore' });
+  if (ghStatus.status !== 0) return { updated: false, reason: 'gh_not_logged_in' };
+
+  const ghHelpers = exec('git', ['config', '--global', '--get-all', 'credential.https://github.com.helper'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  const ghConfigured = (ghHelpers.stdout || '').includes('gh auth git-credential');
+
+  const defaultHelpers = exec('git', ['config', '--global', '--get-all', 'credential.helper'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  const hasReset = (defaultHelpers.stdout || '').split(/\r?\n/).some((line) => line === '');
+
+  if (ghConfigured && hasReset) {
+    return { updated: false, reason: 'already_configured' };
+  }
+
+  if (!hasReset) {
+    exec('git', ['config', '--global', '--add', 'credential.helper', ''], { stdio: 'ignore' });
+  }
+  const setupRes = exec('gh', ['auth', 'setup-git'], { stdio: 'ignore' });
+  return { updated: setupRes.status === 0, reason: setupRes.status === 0 ? 'configured' : 'setup_failed' };
+}

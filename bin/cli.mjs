@@ -11,7 +11,7 @@ import { scanSystem } from '../src/core/scanner.mjs';
 import { inspectRepoUpdate, isEphemeralInstallRoot, pullRepoUpdate, resolvePersistentInstallRoot } from '../src/core/updater.mjs';
 import { getDefaultRuleIds, getRulesForOs } from '../src/rules/index.mjs';
 import { installSchedule, uninstallSchedule } from '../src/scheduler/index.mjs';
-import { installGlobalCommand } from '../src/ui/global-bin.mjs';
+import { ensureMacosGhCredentialHelper, installGlobalCommand } from '../src/ui/global-bin.mjs';
 import { CANCEL_SYMBOL, cancel, confirmPrompt, intro, logStep, multiSelect, outro, selectOne } from '../src/ui/prompts.mjs';
 
 const __dirname = path.dirname(fs.realpathSync(fileURLToPath(import.meta.url)));
@@ -291,6 +291,10 @@ async function runSetupWizard(opts, hostOsId, paths) {
       minute: 0,
     });
     logStep(`${c.green}✓ Jadwal otomatis (${scheduleRes.status}):${c.reset} ${scheduleRes.serviceFile}`);
+    if (hostOsId === 'macos') {
+      const cred = ensureMacosGhCredentialHelper();
+      if (cred.updated) logStep(`${c.green}✓ Git credential macOS dialihkan ke gh (anti pop-up Keychain)${c.reset}`);
+    }
   } else if (prevConfig.scheduleEnabled) {
     const unRes = uninstallSchedule({ osId: hostOsId, homeDir: paths.home });
     logStep(`${c.yellow}• Jadwal otomatis dilepas:${c.reset} ${unRes.serviceFile}`);
