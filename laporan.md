@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-10 21:02 WIB`
+> **Terakhir Diperbarui:** `2026-12-10 21:11 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki 27 aturan di macOS (26 Linux, 25 Windows) mencakup cache dev & tool unduhan, browser, AI agents (Claude Code, Codex, Antigravity, Hermes, Gemini CLI, Qwen, Factory, goose, T3 Code, IDE AI), aplikasi chat/desktop, versi lama CLI, serta laporan model AI lokal & SDK besar; tampilan CLI berbasis tabel dengan label risiko bahasa awam (lulus 23/23 automated tests).
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki 27 aturan di macOS (26 Linux, 25 Windows) mencakup cache dev & tool unduhan, browser, AI agents (Claude Code, Codex, Antigravity, Hermes, Gemini CLI, Qwen, Factory, goose, T3 Code, IDE AI), aplikasi chat/desktop, versi lama CLI, serta laporan model AI lokal & SDK besar; tampilan CLI berbasis tabel dengan label risiko bahasa awam (lulus 24/24 automated tests).
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 14 — Fix Playwright/Puppeteer: Browser Aktif Tidak Lagi Terhapus (`2026-12-10 21:11 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 21:11 WIB`)*
+- **Agent:** `Claude Code`
+- **Ringkasan:** `dev:playwright-puppeteer` diganti dari hapus-berdasarkan-umur (yang menghapus browser aktif setelah 14 hari) menjadi hapus versi lama saja: sisakan versi terbaru per browser + revisi Playwright yang masih tercatat di `.links`, termasuk saat `--force`. Test #24.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 24/24 (**PASS**), `--scan` lokal browser aktif aman (**PASS**).
+- **Changelog:** [2026-12-10_playwright_puppeteer_keep_in_use.md](./.changelog/2026-12-10_playwright_puppeteer_keep_in_use.md)
 
 ### Checkpoint 13 — Aturan Tambahan: Tool Dev, AI Agent Baru, Versi Lama CLI, Laporan Model/SDK (`2026-12-10 20:55 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:55 WIB`)*
@@ -36,17 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 15/15 (**PASS**), preview CLI (**PASS**); wizard `--setup` **NOT RUN** (manual).
 - **Changelog:** [2026-12-10_plain_language_risk_labels.md](./.changelog/2026-12-10_plain_language_risk_labels.md)
 
-### Checkpoint 9 — Instruksi Agent Repositori Pribadi (`2026-12-10 20:19 WIB`)
-- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:19 WIB`)*
-- **Agent:** `Claude Code`
-- **Ringkasan:** Menambahkan `AGENTS.md` (repo pribadi: kerja langsung di `main`, commit + push tiap perubahan terverifikasi) `CLAUDE.md` (`@AGENTS.md`), dan `GEMINI.md` (`@./AGENTS.md`) agar semua AI agent mengikuti alur yang sama.
-- **Verifikasi:** Perubahan dokumentasi saja — check/test **NOT RUN**.
-- **Changelog:** [2026-12-10_personal_repo_agent_instructions.md](./.changelog/2026-12-10_personal_repo_agent_instructions.md)
-
 ## Arsip Checkpoint Lama
 
 | Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
 | :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 9 | `2026-12-10 20:19` | Instruksi agent repo pribadi (`AGENTS.md`/`CLAUDE.md`/`GEMINI.md`) | `COMPLETED ✅` | [2026-12-10_personal_repo_agent_instructions.md](./.changelog/2026-12-10_personal_repo_agent_instructions.md) |
 | Checkpoint 8 | `2026-12-10 09:15` | Aturan pembersihan T3 Code `ai:t3code-runtime` | `COMPLETED ✅` | [2026-12-10_t3code_runtime_rule.md](./.changelog/2026-12-10_t3code_runtime_rule.md) |
 | Checkpoint 7 | `2026-12-09 22:28` | Daftar ID & deskripsi aturan di `--help` | `COMPLETED ✅` | [2026-12-09_help_list_rule_ids.md](./.changelog/2026-12-09_help_list_rule_ids.md) |
 | Checkpoint 6 | `2026-12-09 22:24` | Proteksi `explicitOnly` untuk `ai:old-conversations` | `COMPLETED ✅` | [2026-12-09_disable_default_old_conversations.md](./.changelog/2026-12-09_disable_default_old_conversations.md) |

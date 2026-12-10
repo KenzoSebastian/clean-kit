@@ -315,6 +315,7 @@ test('Firefox cache, desktop apps cache, Playwright cache, and Trash (>30d) clea
     const ffBookmarks = path.join(home, 'Library', 'Application Support', 'Firefox', 'Profiles', 'abc.default', 'places.sqlite');
     const slackCache = path.join(home, 'Library', 'Caches', 'com.tinyspeck.slackmacgap', 'Cache.bin');
     const pwCache = path.join(home, 'Library', 'Caches', 'ms-playwright', 'chromium-1000', 'chrome');
+    const pwNewest = path.join(home, 'Library', 'Caches', 'ms-playwright', 'chromium-1100', 'chrome');
     const oldTrash = path.join(home, '.Trash', 'old-installer.dmg');
     const recentTrash = path.join(home, '.Trash', 'recent-note.txt');
 
@@ -322,6 +323,7 @@ test('Firefox cache, desktop apps cache, Playwright cache, and Trash (>30d) clea
     touchFile(ffBookmarks, 'bookmarks', 40 * DAY_MS);
     touchFile(slackCache, 'slack', 5 * DAY_MS);
     touchFile(pwCache, 'pw', 20 * DAY_MS);
+    touchFile(pwNewest, 'pw-new', 20 * DAY_MS);
     touchFile(oldTrash, 'old-trash', 40 * DAY_MS);
     touchFile(recentTrash, 'new-trash', 2 * DAY_MS);
 
@@ -335,7 +337,8 @@ test('Firefox cache, desktop apps cache, Playwright cache, and Trash (>30d) clea
     assert.equal(res.skipped, false);
     assert.equal(fs.existsSync(ffCache), false);
     assert.equal(fs.existsSync(slackCache), false);
-    assert.equal(fs.existsSync(pwCache), false);
+    assert.equal(fs.existsSync(pwCache), false, 'superseded Playwright revision removed');
+    assert.equal(fs.existsSync(pwNewest), true, 'newest Playwright revision kept even when its files are old');
     assert.equal(fs.existsSync(oldTrash), false);
     assert.equal(fs.existsSync(recentTrash), true);
     assert.equal(fs.existsSync(ffBookmarks), true);
@@ -830,4 +833,41 @@ test('shortenLabel keeps checklist labels short with "…" so the size column st
   assert.equal(shortenLabel('Xcode DerivedData, CoreSimulator, CocoaPods, Gradle & Go Cache', 30).length, 30);
   assert.equal(shortenLabel('Telegram Desktop Cache', 52), 'Telegram Desktop Cache');
   for (const w of [12, 20, 40, 52]) assert.ok(shortenLabel(long, w).length <= w);
+});
+
+test('dev:playwright-puppeteer never deletes the browser in use: keeps newest per browser and Playwright revisions still linked by projects, even with --force', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', process.env, home);
+    const pw = path.join(home, 'Library', 'Caches', 'ms-playwright');
+    const pptr = path.join(home, '.cache', 'puppeteer');
+    const old = 60 * DAY_MS;
+
+    // Playwright: 1100 is still required by an existing project, 1120 is orphaned, 1140 newest.
+    const pkgDir = path.join(home, 'project', 'old-app', 'node_modules', 'playwright-core');
+    touchFile(path.join(pkgDir, 'browsers.json'), JSON.stringify({ browsers: [{ name: 'chromium', revision: '1100' }, { name: 'chromium-headless-shell', revision: '1100' }] }));
+    touchFile(path.join(pw, '.links', 'abc123'), pkgDir);
+    const linked = path.join(pw, 'chromium-1100', 'chrome-mac', 'Chromium');
+    const linkedShell = path.join(pw, 'chromium_headless_shell-1100', 'shell');
+    const orphan = path.join(pw, 'chromium-1120', 'chrome-mac', 'Chromium');
+    const newest = path.join(pw, 'chromium-1140', 'chrome-mac', 'Chromium');
+    const oldFfmpeg = path.join(pw, 'ffmpeg-1009', 'ffmpeg');
+    const newFfmpeg = path.join(pw, 'ffmpeg-1010', 'ffmpeg');
+    // Puppeteer: 2 Chrome versions (old one superseded) + single headless shell.
+    const pOld = path.join(pptr, 'chrome', 'mac_arm-131.0.6778.85', 'chrome');
+    const pNew = path.join(pptr, 'chrome', 'mac_arm-159.0.8154.59', 'chrome');
+    const pShell = path.join(pptr, 'chrome-headless-shell', 'mac_arm-159.0.8154.59', 'shell');
+    for (const f of [linked, linkedShell, orphan, newest, oldFfmpeg, newFfmpeg, pOld, pNew, pShell]) touchFile(f, 'bin', old);
+
+    const scan = scanSystem({ paths, osId: 'macos', onlyRuleIds: ['dev:playwright-puppeteer'] });
+    assert.equal(scan.results[0].files, 3, 'only superseded versions are counted');
+
+    runCleanup({ paths, osId: 'macos', enabledRuleIds: ['dev:playwright-puppeteer'], force: true });
+
+    for (const f of [orphan, oldFfmpeg, pOld]) assert.equal(fs.existsSync(f), false, `removed: ${f}`);
+    for (const f of [linked, linkedShell, newest, newFfmpeg, pNew, pShell]) assert.equal(fs.existsSync(f), true, `kept: ${f}`);
+    assert.equal(fs.existsSync(path.join(pw, '.links', 'abc123')), true);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

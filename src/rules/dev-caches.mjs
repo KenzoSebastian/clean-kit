@@ -118,6 +118,123 @@ function runToolDownloadCaches(ctx) {
   return { available, bytes, files, skippedLocked };
 }
 
+/**
+ * Playwright / Puppeteer browser binaries.
+ *
+ * WHY not age-based: a downloaded browser's files are never modified after
+ * install, so "older than N days" would eventually delete the browser that is
+ * still in use and break every test/MCP run until a manual reinstall. Instead we
+ * remove only *superseded versions*:
+ * - Puppeteer `~/.cache/puppeteer/<browser>/<platform>-<version>/` → keep the
+ *   highest version per browser.
+ * - Playwright `ms-playwright/<name>-<revision>/` → keep the highest revision per
+ *   name, plus every revision still required by an installed Playwright package
+ *   (Playwright's own `.links` registry → `<package>/browsers.json`).
+ * `--force` follows the same keep rules: it never deletes the browser in use.
+ */
+function versionParts(name) {
+  const m = name.match(/(\d+(?:\.\d+)*)$/);
+  return m ? m[1].split('.').map(Number) : [];
+}
+
+function compareVersionDesc(a, b) {
+  const va = versionParts(a);
+  const vb = versionParts(b);
+  for (let i = 0; i < Math.max(va.length, vb.length); i++) {
+    const diff = (vb[i] ?? -1) - (va[i] ?? -1);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function listDirNames(dir) {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true })
+      .filter((ent) => ent.isDirectory() && !ent.name.startsWith('.') && !isSymlink(path.join(dir, ent.name)))
+      .map((ent) => ent.name);
+  } catch {
+    return [];
+  }
+}
+
+/** Revisions (`chromium-1140`, `chromium_headless_shell-1140`, …) still referenced by installed Playwright packages. */
+function readPlaywrightLinkedRevisions(root) {
+  const required = new Set();
+  const linksDir = path.join(root, '.links');
+  let linkFiles = [];
+  try {
+    linkFiles = fs.readdirSync(linksDir);
+  } catch {
+    return required;
+  }
+  for (const file of linkFiles) {
+    try {
+      const pkgDir = fs.readFileSync(path.join(linksDir, file), 'utf8').trim();
+      const manifest = JSON.parse(fs.readFileSync(path.join(pkgDir, 'browsers.json'), 'utf8'));
+      for (const b of manifest.browsers || []) {
+        if (b && b.name && b.revision) required.add(`${String(b.name).replace(/-/g, '_')}-${b.revision}`);
+      }
+    } catch {
+      // stale link (project deleted) or unreadable manifest → contributes nothing
+    }
+  }
+  return required;
+}
+
+function collectBrowserVersionGroups(ctx) {
+  const groups = [];
+  const playwrightRoots = [
+    path.join(ctx.paths.caches, 'ms-playwright'),
+    path.join(ctx.paths.localAppData, 'ms-playwright'),
+    path.join(ctx.paths.home, '.cache', 'ms-playwright'),
+  ];
+  const seen = new Set();
+  for (const root of playwrightRoots.map((p) => path.resolve(p))) {
+    if (seen.has(root) || !fs.existsSync(root) || isSymlink(root)) continue;
+    seen.add(root);
+    const linked = readPlaywrightLinkedRevisions(root);
+    const byName = new Map();
+    for (const name of listDirNames(root)) {
+      const key = name.replace(/-\d+$/, '');
+      if (!byName.has(key)) byName.set(key, []);
+      byName.get(key).push(name);
+    }
+    for (const names of byName.values()) groups.push({ parent: root, names, keep: linked });
+  }
+  const puppeteerRoot = path.join(ctx.paths.home, '.cache', 'puppeteer');
+  if (fs.existsSync(puppeteerRoot) && !isSymlink(puppeteerRoot)) {
+    for (const browser of listDirNames(puppeteerRoot)) {
+      const parent = path.join(puppeteerRoot, browser);
+      groups.push({ parent, names: listDirNames(parent), keep: new Set() });
+    }
+  }
+  return groups;
+}
+
+function runBrowserBinaryCache(ctx) {
+  const groups = collectBrowserVersionGroups(ctx);
+  let bytes = 0;
+  let files = 0;
+  let skippedLocked = 0;
+  for (const { parent, names, keep } of groups) {
+    const [newest, ...older] = [...names].sort(compareVersionDesc);
+    if (!newest) continue;
+    for (const name of older) {
+      if (keep.has(name)) continue;
+      const r = clearDirectorySafe(path.join(parent, name), {
+        dryRun: ctx.dryRun,
+        preserveRoot: false,
+        allowedBase: parent,
+        homeDir: ctx.paths.home,
+      });
+      bytes += r.bytes;
+      files += r.files;
+      skippedLocked += r.skippedLocked;
+    }
+  }
+  return { available: groups.length > 0, bytes, files, skippedLocked };
+}
+
 export function createDevCacheRules() {
   return [
     {
@@ -220,21 +337,22 @@ export function createDevCacheRules() {
         path.join(ctx.paths.tmp, 'node-compile-cache'),
       ],
     }),
-    makeDirCacheRule({
+    {
       id: 'dev:playwright-puppeteer',
+      category: 'dev-caches',
       label: 'Playwright & Puppeteer Browser Cache',
-      description: 'Binary browser headless Playwright/Puppeteer lama (> 14 hari).',
+      description: 'Hapus versi lama browser unduhan Playwright/Puppeteer; versi terbaru & versi yang masih dipakai proyek selalu disisakan.',
       os: ['macos', 'linux', 'windows'],
       tier: 1,
       defaultEnabled: true,
-      ageMs: 14 * DAY_MS,
-      resolveDirs: (ctx) => [
-        path.join(ctx.paths.caches, 'ms-playwright'),
-        path.join(ctx.paths.localAppData, 'ms-playwright'),
-        path.join(ctx.paths.home, '.cache', 'ms-playwright'),
-        path.join(ctx.paths.home, '.cache', 'puppeteer'),
-      ],
-    }),
+      neverTouch: 'Versi browser terbaru per jenis, versi yang masih tercatat di ms-playwright/.links, .links/',
+      scan(ctx) {
+        return runBrowserBinaryCache({ ...ctx, dryRun: true });
+      },
+      clean(ctx) {
+        return runBrowserBinaryCache(ctx);
+      },
+    },
     {
       id: 'dev:tool-download-caches',
       category: 'dev-caches',
