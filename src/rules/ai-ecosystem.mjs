@@ -268,6 +268,134 @@ function runOldAgentCheckpoints(ctx) {
     }
   }
 
+  const addResult = (r) => {
+    if (r.available) available = true;
+    bytes += r.bytes;
+    files += r.files;
+    skippedLocked += r.skippedLocked || 0;
+  };
+  const pruneAged = (dir, filter = null) => {
+    if (!dir || !fs.existsSync(dir) || isSymlink(dir)) return { available: false, bytes: 0, files: 0, skippedLocked: 0 };
+    const r = pruneFilesOlderThan(dir, maxAge, {
+      nowMs: ctx.nowMs,
+      dryRun: ctx.dryRun,
+      preserveRoot: true,
+      homeDir: ctx.paths.home,
+      filter,
+    });
+    return { available: true, ...r };
+  };
+  const isTranscript = (_full, name) => name.endsWith('.jsonl') || name.endsWith('.settings.json');
+
+  // 4. Gemini CLI & Qwen Code: /restore checkpoints per project (chats/ & logs.json untouched)
+  //    + Gemini shadow Git history per project, removed as a whole repo when stale.
+  for (const tmpRoot of [path.join(ctx.paths.home, '.gemini', 'tmp'), path.join(ctx.paths.home, '.qwen', 'tmp')]) {
+    for (const projectDir of listSubdirs(tmpRoot)) addResult(pruneAged(path.join(projectDir, 'checkpoints')));
+  }
+  addResult(pruneStaleSubfolders(path.join(ctx.paths.home, '.gemini', 'history'), maxAge, ctx));
+
+  // 5. Hermes Agent JSONL transcripts (state.db stays the canonical session store)
+  const hermesRoot = path.join(ctx.paths.home, '.hermes');
+  for (const hermesHome of [hermesRoot, ...listSubdirs(path.join(hermesRoot, 'profiles'))]) {
+    addResult(pruneAged(path.join(hermesHome, 'sessions'), (_full, name) => name.endsWith('.jsonl')));
+  }
+
+  // 6. Factory Droid session transcripts + per-session stats
+  addResult(pruneAged(path.join(ctx.paths.home, '.factory', 'sessions'), isTranscript));
+
+  return { available, bytes, files, skippedLocked };
+}
+
+/**
+ * Old self-updating CLI releases (Claude Code native installer, Codex standalone).
+ *
+ * WHY: both CLIs auto-update by dropping a new full binary next to the old ones
+ * (~200–400 MB each) and repointing a launcher symlink, but never delete the old
+ * releases. We keep (a) whatever the launcher symlink points to and (b) the newest
+ * release, and only delete other releases untouched for 2+ days so a session still
+ * running the previous binary right after an update is not disturbed.
+ */
+const OLD_RELEASE_MIN_AGE_MS = 2 * DAY_MS;
+
+function safeRealpath(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return null;
+  }
+}
+
+function pruneOldReleases(releasesDir, keepLinks, ctx) {
+  if (!fs.existsSync(releasesDir) || isSymlink(releasesDir)) {
+    return { available: false, bytes: 0, files: 0, skippedLocked: 0 };
+  }
+  const entries = [];
+  for (const ent of fs.readdirSync(releasesDir, { withFileTypes: true })) {
+    const full = path.join(releasesDir, ent.name);
+    if (isSymlink(full)) continue;
+    try {
+      entries.push({ full, isDir: ent.isDirectory(), mtimeMs: fs.statSync(full).mtimeMs });
+    } catch {
+      // unreadable entry: leave it alone
+    }
+  }
+  entries.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  const keep = new Set(keepLinks.map(safeRealpath).filter(Boolean));
+  if (entries[0]) keep.add(safeRealpath(entries[0].full));
+
+  let bytes = 0;
+  let files = 0;
+  let skippedLocked = 0;
+  for (const entry of entries) {
+    const real = safeRealpath(entry.full);
+    if (keep.has(real)) continue;
+    if (!ctx.force && ctx.nowMs - entry.mtimeMs <= OLD_RELEASE_MIN_AGE_MS) continue;
+    try {
+      if (entry.isDir) {
+        const r = clearDirectorySafe(entry.full, { dryRun: ctx.dryRun, preserveRoot: false, allowedBase: releasesDir, homeDir: ctx.paths.home });
+        bytes += r.bytes;
+        files += r.files;
+        skippedLocked += r.skippedLocked;
+      } else {
+        const st = fs.lstatSync(entry.full);
+        if (!ctx.dryRun) {
+          assertSafeDeleteTarget(entry.full, releasesDir, ctx.paths.home);
+          fs.unlinkSync(entry.full);
+        }
+        bytes += st.size;
+        files += 1;
+      }
+    } catch {
+      skippedLocked += 1;
+    }
+  }
+  return { available: true, bytes, files, skippedLocked };
+}
+
+function runOldCliReleases(ctx) {
+  const home = ctx.paths.home;
+  const exe = ctx.osId === 'windows' ? 'claude.exe' : 'claude';
+  const targets = [
+    {
+      dir: path.join(home, '.local', 'share', 'claude', 'versions'),
+      keepLinks: [path.join(home, '.local', 'bin', exe)],
+    },
+    {
+      dir: path.join(home, '.codex', 'packages', 'standalone', 'releases'),
+      keepLinks: [path.join(home, '.codex', 'packages', 'standalone', 'current')],
+    },
+  ];
+  let available = false;
+  let bytes = 0;
+  let files = 0;
+  let skippedLocked = 0;
+  for (const { dir, keepLinks } of targets) {
+    const r = pruneOldReleases(dir, keepLinks, ctx);
+    if (r.available) available = true;
+    bytes += r.bytes;
+    files += r.files;
+    skippedLocked += r.skippedLocked;
+  }
   return { available, bytes, files, skippedLocked };
 }
 
@@ -380,14 +508,30 @@ export function createAiEcosystemRules() {
       },
     },
     {
+      id: 'ai:old-cli-releases',
+      category: 'ai-agents',
+      label: 'Versi Lama CLI AI (Claude Code / Codex)',
+      description: 'Hapus rilis lama hasil auto-update (~200–400 MB per versi); versi yang sedang dipakai & versi terbaru selalu disisakan.',
+      os: ['macos', 'linux', 'windows'],
+      tier: 2,
+      defaultEnabled: true,
+      neverTouch: 'Versi yang ditunjuk launcher (~/.local/bin/claude, codex current), versi terbaru, rilis < 2 hari, config & sesi',
+      scan(ctx) {
+        return runOldCliReleases({ ...ctx, dryRun: true });
+      },
+      clean(ctx) {
+        return runOldCliReleases(ctx);
+      },
+    },
+    {
       id: 'ai:agents-old-checkpoints',
       category: 'ai-agents',
-      label: 'Checkpoint & Sesi AI Lama > 14 Hari (Claude file-history / Codex / Cline & Roo tasks)',
-      description: 'Hapus snapshot /rewind Claude, sesi Codex, & shadow Git checkpoints Cline/Roo Code > 14 hari.',
+      label: 'Checkpoint & Sesi AI Lama > 14 Hari (Claude / Codex / Gemini CLI / Qwen / Hermes / Factory / Cline & Roo)',
+      description: 'Hapus snapshot /rewind Claude, sesi Codex, checkpoint & shadow history Gemini CLI/Qwen, transkrip JSONL Hermes & Factory, serta shadow Git Cline/Roo > 14 hari.',
       os: ['macos', 'linux', 'windows'],
       tier: 2,
       defaultEnabled: false,
-      neverTouch: 'Sesi/task <= 14 hari, auth.json, ~/.claude.json, MEMORY.md, source code',
+      neverTouch: 'Sesi/task <= 14 hari, auth.json, ~/.claude.json, MEMORY.md, ~/.gemini/tmp/*/chats & logs.json, ~/.hermes/state.db & sessions.json, source code',
       scan(ctx) {
         return runOldAgentCheckpoints({ ...ctx, dryRun: true });
       },

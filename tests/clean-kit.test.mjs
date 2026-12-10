@@ -713,3 +713,86 @@ test('ai:cli-agents-cache cleans old Hermes/Factory/Qwen/goose logs but never th
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('ai:agents-old-checkpoints prunes >14d Gemini/Qwen checkpoints, stale Gemini shadow history, Hermes & Factory transcripts while keeping chats, state DB, and recent data', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', process.env, home);
+    const old = 20 * DAY_MS;
+    const removed = [
+      path.join(home, '.gemini', 'tmp', 'proj-a', 'checkpoints', 'cp-old.json'),
+      path.join(home, '.qwen', 'tmp', 'hash-b', 'checkpoints', 'cp-old.json'),
+      path.join(home, '.gemini', 'history', 'hash-stale', 'objects', 'pack.pack'),
+      path.join(home, '.hermes', 'sessions', 'chat-old.jsonl'),
+      path.join(home, '.hermes', 'profiles', 'work', 'sessions', 'chat-old.jsonl'),
+      path.join(home, '.factory', 'sessions', '-Users-me-app', 'sess-old.jsonl'),
+      path.join(home, '.factory', 'sessions', '-Users-me-app', 'sess-old.settings.json'),
+    ];
+    const kept = [
+      path.join(home, '.gemini', 'tmp', 'proj-a', 'chats', 'session-old.json'),
+      path.join(home, '.gemini', 'tmp', 'proj-a', 'logs.json'),
+      path.join(home, '.gemini', 'tmp', 'proj-a', 'checkpoints', 'cp-new.json'),
+      path.join(home, '.hermes', 'state.db'),
+      path.join(home, '.hermes', 'sessions', 'sessions.json'),
+      path.join(home, '.hermes', 'sessions', 'chat-new.jsonl'),
+      path.join(home, '.factory', 'sessions', '-Users-me-app', 'sess-new.jsonl'),
+    ];
+    for (const f of removed) touchFile(f, 'old', old);
+    const staleHistory = path.join(home, '.gemini', 'history', 'hash-stale');
+    for (const d of [path.join(staleHistory, 'objects'), staleHistory]) fs.utimesSync(d, new Date(Date.now() - old), new Date(Date.now() - old));
+    const activeHistoryFile = path.join(home, '.gemini', 'history', 'hash-active', 'objects', 'old.pack');
+    touchFile(activeHistoryFile, 'old-but-repo-active', old);
+    touchFile(path.join(home, '.gemini', 'history', 'hash-active', 'HEAD'), 'ref', 1 * DAY_MS);
+    for (const f of kept) {
+      const recent = f.includes('-new') || f.endsWith('HEAD');
+      touchFile(f, 'keep', recent ? 1 * DAY_MS : 60 * DAY_MS);
+    }
+
+    runCleanup({ paths, osId: 'macos', enabledRuleIds: ['ai:agents-old-checkpoints'], force: true });
+
+    for (const f of removed) assert.equal(fs.existsSync(f), false, `removed: ${f}`);
+    for (const f of kept) assert.equal(fs.existsSync(f), true, `kept: ${f}`);
+    assert.equal(fs.existsSync(activeHistoryFile), true, 'an active shadow repo is never partially pruned');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('ai:old-cli-releases keeps the launcher target and newest release, removes older Claude Code & Codex releases, and spares just-replaced ones', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', process.env, home);
+    const claudeVersions = path.join(home, '.local', 'share', 'claude', 'versions');
+    const codexReleases = path.join(home, '.codex', 'packages', 'standalone', 'releases');
+    const ageFile = (f, ms) => { const t = new Date(Date.now() - ms); fs.utimesSync(f, t, t); };
+
+    const cOld = path.join(claudeVersions, '2.1.100');
+    const cPinned = path.join(claudeVersions, '2.1.200');
+    const cRecentPrev = path.join(claudeVersions, '2.1.300');
+    const cNewest = path.join(claudeVersions, '2.1.340');
+    touchFile(cOld, 'bin', 30 * DAY_MS);
+    touchFile(cPinned, 'bin', 20 * DAY_MS);
+    touchFile(cRecentPrev, 'bin', 1 * DAY_MS);
+    touchFile(cNewest, 'bin', 0);
+    fs.mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+    fs.symlinkSync(cPinned, path.join(home, '.local', 'bin', 'claude'));
+
+    const xOld = path.join(codexReleases, '0.170.0-aarch64-apple-darwin', 'codex');
+    const xCurrent = path.join(codexReleases, '0.175.0-aarch64-apple-darwin', 'codex');
+    touchFile(xOld, 'bin', 30 * DAY_MS);
+    ageFile(path.dirname(xOld), 30 * DAY_MS);
+    touchFile(xCurrent, 'bin', 1 * DAY_MS);
+    fs.symlinkSync(path.dirname(xCurrent), path.join(home, '.codex', 'packages', 'standalone', 'current'));
+
+    runCleanup({ paths, osId: 'macos', enabledRuleIds: ['ai:old-cli-releases'] });
+
+    assert.equal(fs.existsSync(cOld), false, 'old Claude release removed');
+    assert.equal(fs.existsSync(cPinned), true, 'launcher target kept even if not newest');
+    assert.equal(fs.existsSync(cRecentPrev), true, 'release replaced < 2 days ago kept');
+    assert.equal(fs.existsSync(cNewest), true, 'newest kept');
+    assert.equal(fs.existsSync(path.dirname(xOld)), false, 'old Codex release removed');
+    assert.equal(fs.existsSync(xCurrent), true, 'Codex current kept');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
