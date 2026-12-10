@@ -43,14 +43,17 @@ clean-kit --setup
 # 2. Pindai ukuran seluruh kategori tanpa menghapus apa pun
 clean-kit --scan
 clean-kit --scan --scan-dir=~/work
-clean-kit --only=app:whatsapp-cache --clean
+clean-kit --only=dev:npm-cache --clean          # ID aturan wajib persis (cek: clean-kit --list-rules)
 
 # 3. Simulasi pembersihan tanpa mengubah file
 clean-kit --dry-run
 
 # 4. Jalankan pembersihan manual sekarang (atau kecualikan aturan tertentu)
+#    --clean tetap menghormati batas umur tiap aturan (sama seperti jadwal malam & --dry-run);
+#    tambah --force hanya jika memang ingin menyapu semua cache aman tanpa batas umur.
 clean-kit --clean
 clean-kit --clean --exclude=ai:old-conversations
+clean-kit --dry-run --force    # pratinjau dulu sebelum --clean --force
 
 # 5. Cek update terbaru dari GitHub / tarik update sekarang
 clean-kit --fetch

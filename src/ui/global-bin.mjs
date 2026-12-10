@@ -98,20 +98,13 @@ export function ensureMacosGhCredentialHelper({ platform = process.platform, exe
     stdio: ['ignore', 'pipe', 'ignore'],
   });
   const ghConfigured = (ghHelpers.stdout || '').includes('gh auth git-credential');
-
-  const defaultHelpers = exec('git', ['config', '--global', '--get-all', 'credential.helper'], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-  });
-  const hasReset = (defaultHelpers.stdout || '').split(/\r?\n/).some((line) => line === '');
-
-  if (ghConfigured && hasReset) {
+  if (ghConfigured) {
     return { updated: false, reason: 'already_configured' };
   }
 
-  if (!hasReset) {
-    exec('git', ['config', '--global', '--add', 'credential.helper', ''], { stdio: 'ignore' });
-  }
+  // WHY no global `credential.helper ''` reset: `gh auth setup-git` already writes a
+  // host-scoped reset for https://github.com only. A GLOBAL empty helper would also
+  // drop osxkeychain for GitLab/Bitbucket/Azure and other hosts the user relies on.
   const setupRes = exec('gh', ['auth', 'setup-git'], { stdio: 'ignore' });
   return { updated: setupRes.status === 0, reason: setupRes.status === 0 ? 'configured' : 'setup_failed' };
 }

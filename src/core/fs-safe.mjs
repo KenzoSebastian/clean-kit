@@ -203,7 +203,14 @@ export function pruneStaleSubfolders(parentDir, minAgeMs, ctx) {
   let bytes = 0;
   let files = 0;
   let skippedLocked = 0;
-  for (const ent of fs.readdirSync(parentDir, { withFileTypes: true })) {
+  let entries = [];
+  try {
+    entries = fs.readdirSync(parentDir, { withFileTypes: true });
+  } catch {
+    // unreadable parent (EACCES/EPERM): report it without aborting the whole rule
+    return { available: true, bytes, files, skippedLocked: 1 };
+  }
+  for (const ent of entries) {
     if (!ent.isDirectory()) continue;
     const full = path.join(parentDir, ent.name);
     if (isSymlink(full)) continue;

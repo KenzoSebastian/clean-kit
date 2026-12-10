@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-10 21:11 WIB`
+> **Terakhir Diperbarui:** `2026-12-10 21:29 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki 27 aturan di macOS (26 Linux, 25 Windows) mencakup cache dev & tool unduhan, browser, AI agents (Claude Code, Codex, Antigravity, Hermes, Gemini CLI, Qwen, Factory, goose, T3 Code, IDE AI), aplikasi chat/desktop, versi lama CLI, serta laporan model AI lokal & SDK besar; tampilan CLI berbasis tabel dengan label risiko bahasa awam (lulus 24/24 automated tests).
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki 27 aturan di macOS (26 Linux, 25 Windows) mencakup cache dev & tool unduhan, browser, AI agents (Claude Code, Codex, Antigravity, Hermes, Gemini CLI, Qwen, Factory, goose, T3 Code, IDE AI), aplikasi chat/desktop, versi lama CLI, serta laporan model AI lokal & SDK besar; tampilan CLI berbasis tabel dengan label risiko bahasa awam (lulus 33/33 automated tests).
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 15 — Hardening Edge Case: Flag Salah Ketik, `--clean` ≠ `--force`, Jadwal, Lock, SQLite (`2026-12-10 21:29 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 21:29 WIB`)*
+- **Agent:** `Claude Code`
+- **Ringkasan:** Flag/ID asing & `--only=` kosong kini gagal tertutup (exit 1, tanpa sentuh file); `--clean` tidak lagi diam-diam `--force`; fallback runtime jadwal macOS + fix fallback systemd; `lastCleanDate` hanya untuk run penuh; lock atomik `O_EXCL` + cek PID/boot; set SQLite Codex dihapus utuh; hapus reset credential global; 9 test regresi bersandbox penuh.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 33/33 (**PASS**), mutation check kode lama 8 gagal sesuai harapan (**PASS**), review workflow 5 temuan → ditambal (**PASS**); jadwal laptop nvm **NOT RUN**.
+- **Changelog:** [2026-12-10_edge_case_hardening.md](./.changelog/2026-12-10_edge_case_hardening.md)
 
 ### Checkpoint 14 — Fix Playwright/Puppeteer: Browser Aktif Tidak Lagi Terhapus (`2026-12-10 21:11 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 21:11 WIB`)*
@@ -36,17 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 16/16 (**PASS**), lebar tabel konsisten di semua OS preview (**PASS**); konsol Windows asli **NOT RUN**.
 - **Changelog:** [2026-12-10_terminal_table_output.md](./.changelog/2026-12-10_terminal_table_output.md)
 
-### Checkpoint 10 — Label Risiko Bahasa Awam (`2026-12-10 20:28 WIB`)
-- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:28 WIB`)*
-- **Agent:** `Claude Code`
-- **Ringkasan:** Badge "Tier 1/2/3" diganti `[● Aman]` / `[● Ada Efek Samping]` / `[○ Cuma Dilaporkan]` + tag terpisah `[aktif default]` / `[nyalakan manual]` / `[khusus --only]`, legenda di `--help`, `--list-rules`, `--scan`, dan README; daftar dikelompokkan berurutan per risiko dengan bullet `●` hijau/kuning/merah. Nilai `tier` di kode/config tetap.
-- **Verifikasi:** `npm run check` (**PASS**), `npm test` 15/15 (**PASS**), preview CLI (**PASS**); wizard `--setup` **NOT RUN** (manual).
-- **Changelog:** [2026-12-10_plain_language_risk_labels.md](./.changelog/2026-12-10_plain_language_risk_labels.md)
-
 ## Arsip Checkpoint Lama
 
 | Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
 | :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 10 | `2026-12-10 20:28` | Label risiko bahasa awam (ganti "Tier") | `COMPLETED ✅` | [2026-12-10_plain_language_risk_labels.md](./.changelog/2026-12-10_plain_language_risk_labels.md) |
 | Checkpoint 9 | `2026-12-10 20:19` | Instruksi agent repo pribadi (`AGENTS.md`/`CLAUDE.md`/`GEMINI.md`) | `COMPLETED ✅` | [2026-12-10_personal_repo_agent_instructions.md](./.changelog/2026-12-10_personal_repo_agent_instructions.md) |
 | Checkpoint 8 | `2026-12-10 09:15` | Aturan pembersihan T3 Code `ai:t3code-runtime` | `COMPLETED ✅` | [2026-12-10_t3code_runtime_rule.md](./.changelog/2026-12-10_t3code_runtime_rule.md) |
 | Checkpoint 7 | `2026-12-09 22:28` | Daftar ID & deskripsi aturan di `--help` | `COMPLETED ✅` | [2026-12-09_help_list_rule_ids.md](./.changelog/2026-12-09_help_list_rule_ids.md) |

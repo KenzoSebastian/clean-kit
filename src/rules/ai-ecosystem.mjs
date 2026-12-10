@@ -134,23 +134,92 @@ function runCliAgentsCache(ctx) {
 
   // Codex SQLite operational logs (`logs_*.sqlite*`, never touching `auth.json` or `sessions/`)
   if (fs.existsSync(codexRoot) && !isSymlink(codexRoot)) {
-    for (const ent of fs.readdirSync(codexRoot, { withFileTypes: true })) {
-      if (!ent.isFile() || !/^logs_.*\.sqlite(?:-(?:wal|shm))?$/i.test(ent.name)) continue;
-      const full = path.join(codexRoot, ent.name);
-      if (isSymlink(full)) continue;
-      available = true;
-      try {
-        const st = fs.lstatSync(full);
-        if (!ctx.force && ctx.nowMs - st.mtimeMs <= 3 * DAY_MS) continue;
+    const r = pruneSqliteLogSets(codexRoot, /^logs_.*\.sqlite$/i, ctx);
+    if (r.available) available = true;
+    bytes += r.bytes;
+    files += r.files;
+    skippedLocked += r.skippedLocked;
+  }
+
+  return { available, bytes, files, skippedLocked };
+}
+
+const SQLITE_SIDECARS = ['-wal', '-shm', '-journal'];
+const SQLITE_FORCE_MIN_IDLE_MS = 60 * 60 * 1000;
+
+/**
+ * Deletes SQLite log databases together with their `-wal` / `-shm` / `-journal`
+ * sidecars, judging staleness on the WHOLE set.
+ *
+ * WHY as a set: in WAL mode the main file's mtime only moves on checkpoint while
+ * the `-wal` keeps growing, so per-file ageing could delete the main DB under a
+ * live writer or strand a `-wal`/`-shm` that belongs to it (deleting `-shm` of an
+ * open DB can corrupt it). The set is removed only when its NEWEST member is idle
+ * for > 3 days — or > 1 hour under `--force`, so even a forced sweep never yanks
+ * the database out from under a Codex session that is writing right now.
+ */
+function pruneSqliteLogSets(dir, mainPattern, ctx) {
+  let available = false;
+  let bytes = 0;
+  let files = 0;
+  let skippedLocked = 0;
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return { available, bytes, files, skippedLocked: 1 };
+  }
+  // Every entry name (files AND symlinks): a symlinked member must still be seen so
+  // the whole set is skipped instead of being treated as missing or as an orphan.
+  const names = new Set(entries.map((e) => e.name));
+  const minIdleMs = ctx.force ? SQLITE_FORCE_MIN_IDLE_MS : 3 * DAY_MS;
+
+  for (const name of names) {
+    if (!mainPattern.test(name)) continue;
+    available = true;
+    // Sidecars first, main DB last: if an unlink fails midway, the main DB keeps its
+    // own WAL instead of a stale WAL being left to pair with a freshly recreated DB.
+    const members = [...SQLITE_SIDECARS.map((s) => `${name}${s}`).filter((n) => names.has(n)), name]
+      .map((n) => path.join(dir, n));
+    try {
+      const stats = members.map((m) => fs.lstatSync(m));
+      if (stats.some((st) => !st.isFile())) continue; // symlink / dir member: leave the whole set alone
+      const newestMs = Math.max(...stats.map((st) => st.mtimeMs));
+      if (ctx.nowMs - newestMs <= minIdleMs) continue;
+      for (let i = 0; i < members.length; i += 1) {
         if (!ctx.dryRun) {
-          assertSafeDeleteTarget(full, codexRoot, ctx.paths.home);
-          fs.unlinkSync(full);
+          assertSafeDeleteTarget(members[i], dir, ctx.paths.home);
+          fs.unlinkSync(members[i]);
         }
-        bytes += st.size;
+        bytes += stats[i].size;
         files += 1;
-      } catch {
-        skippedLocked += 1;
       }
+    } catch {
+      skippedLocked += 1;
+    }
+  }
+
+  // Orphan sidecars whose main DB is already gone carry no data worth keeping,
+  // but still respect the idle window in case the DB is being recreated right now.
+  for (const name of names) {
+    const sidecar = SQLITE_SIDECARS.find((s) => name.endsWith(s));
+    if (!sidecar) continue;
+    const mainName = name.slice(0, -sidecar.length);
+    if (!mainPattern.test(mainName) || names.has(mainName)) continue;
+    available = true;
+    const full = path.join(dir, name);
+    try {
+      const st = fs.lstatSync(full);
+      if (!st.isFile()) continue;
+      if (ctx.nowMs - st.mtimeMs <= minIdleMs) continue;
+      if (!ctx.dryRun) {
+        assertSafeDeleteTarget(full, dir, ctx.paths.home);
+        fs.unlinkSync(full);
+      }
+      bytes += st.size;
+      files += 1;
+    } catch {
+      skippedLocked += 1;
     }
   }
 

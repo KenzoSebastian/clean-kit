@@ -124,9 +124,16 @@ export function runCleanup({
     if (!dryRun) {
       const prevAllTime = Number(state.totalFreedAllTimeBytes ?? state.lastFreedBytes ?? state.lastSavedBytes) || 0;
       const prevRuns = Number(state.totalRuns) || 0;
+      // Only a full run counts as "cleaned today". A manual `--only=` / `--exclude=`
+      // run, or a run where every rule crashed, must not make the nightly `--once`
+      // job skip the day. (A full run with zero active rules still counts, so an
+      // emptied rule list does not re-run and re-log every 30-minute catch-up tick.)
+      const isPartialRun = isExplicitOnlyRun || (Array.isArray(excludeRuleIds) && excludeRuleIds.length > 0);
+      const allRulesFailed = items.length > 0 && items.every((item) => item.error);
+      const countsAsDailyClean = !isPartialRun && !allRulesFailed;
       writeJsonAtomic(store.statePath, {
         ...state,
-        lastCleanDate: todayKey,
+        lastCleanDate: countsAsDailyClean ? todayKey : state.lastCleanDate,
         lastRunAt: now.toISOString(),
         lastRunDisplay: formatDisplayDateTime(now),
         lastFreedBytes: totalBytes,

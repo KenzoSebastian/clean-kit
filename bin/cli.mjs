@@ -41,6 +41,8 @@ function parseArgs(argv) {
     extraScanDirs: [],
     only: [],
     exclude: [],
+    unknown: [],
+    emptyLists: [],
   };
   for (const arg of argv) {
     if (arg === '--scan') opts.scan = true;
@@ -65,10 +67,64 @@ function parseArgs(argv) {
       opts.osOverride = normalizeOsId(opts.osRaw);
     }
     else if (arg.startsWith('--scan-dir=')) opts.extraScanDirs.push(path.resolve(arg.slice(11)));
-    else if (arg.startsWith('--only=')) opts.only.push(...arg.slice(7).split(',').map((s) => s.trim()).filter(Boolean));
-    else if (arg.startsWith('--exclude=')) opts.exclude.push(...arg.slice(10).split(',').map((s) => s.trim()).filter(Boolean));
+    else if (arg.startsWith('--only=') || arg.startsWith('--exclude=')) {
+      const [flag, value] = [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)];
+      const ids = value.split(',').map((s) => s.trim()).filter(Boolean);
+      // `--only=` with an empty value (e.g. `--only=$UNSET_VAR`) must fail closed,
+      // otherwise it silently widens to "every active rule".
+      if (ids.length === 0) opts.emptyLists.push(flag);
+      else (flag === '--only' ? opts.only : opts.exclude).push(...ids);
+    }
+    else opts.unknown.push(arg);
   }
   return opts;
+}
+
+const KNOWN_FLAGS = [
+  '--scan', '--clean', '--dry-run', '--force', '--once', '--no-pull', '--fetch', '--pull', '--setup',
+  '--reconfigure', '--status', '--logs', '--list-rules', '--uninstall', '--schedule', '--no-schedule',
+  '--yes', '--help', '--os=', '--scan-dir=', '--only=', '--exclude=',
+];
+
+/**
+ * Suggests the intended flag for a typo such as `--dryrun`, `--dry_run`, or
+ * `--only ai:x` (space instead of `=`).
+ *
+ * WHY this matters: before this check, unknown arguments were silently ignored,
+ * so `clean-kit --clean --dryrun` ran a REAL cleanup and `--clean --only x`
+ * cleaned every active rule. A deletion tool must fail closed on any argument
+ * it does not understand.
+ */
+function suggestFlag(arg) {
+  const squash = (s) => s.toLowerCase().replace(/[^a-z]/g, '');
+  const target = squash(arg.split('=')[0]);
+  if (!target) return null;
+  const hit = KNOWN_FLAGS.find((flag) => squash(flag) === target);
+  if (!hit) return null;
+  return hit.endsWith('=') ? `${hit}<nilai>` : hit;
+}
+
+/**
+ * Rejects unknown flags and unknown rule IDs before anything touches the disk.
+ * Returns a list of human-readable problems (empty when the input is valid).
+ */
+function validateArgs(opts, osId) {
+  const problems = [];
+  for (const arg of opts.unknown) {
+    const hint = suggestFlag(arg);
+    problems.push(hint ? `Opsi tidak dikenal "${arg}" — maksudnya ${hint}?` : `Opsi tidak dikenal "${arg}".`);
+  }
+  for (const flag of new Set(opts.emptyLists)) {
+    problems.push(`${flag}= kosong — isi minimal 1 ID aturan (lihat "clean-kit --list-rules").`);
+  }
+  const knownIds = new Set(getRulesForOs(osId).map((r) => r.id));
+  for (const [flag, ids] of [['--only', opts.only], ['--exclude', opts.exclude]]) {
+    const missing = ids.filter((id) => !knownIds.has(id));
+    if (missing.length > 0) {
+      problems.push(`ID aturan tidak dikenal di ${flag}=: ${missing.join(', ')} (lihat "clean-kit --list-rules").`);
+    }
+  }
+  return problems;
 }
 
 function printHelp(osId) {
@@ -82,7 +138,8 @@ ${c.bold}Opsi:${c.reset}
   (tanpa opsi)         Menu aksi (jika sudah terpasang) atau setup wizard (jika baru)
   --setup              Buka wizard pengaturan ulang OS, aturan, & jadwal
   --scan               Pindai ukuran semua kategori tanpa menghapus apa pun
-  --clean              Bersihkan aturan aktif sekarang (pakai --force untuk sapu semua cache aman)
+  --clean              Bersihkan aturan aktif sekarang (tetap hormati batas umur tiap aturan)
+  --force              Abaikan batas umur: sapu semua cache aman (gabung dengan --scan/--dry-run/--clean)
   --dry-run            Simulasi pembersihan tanpa mengubah/menghapus file
   --once               Mode scheduler harian (auto-pull + clean maksimal 1x per hari)
   --fetch              Cek apakah ada update terbaru di remote GitHub
@@ -271,7 +328,7 @@ async function runSetupWizard(opts, hostOsId, paths) {
   }
 
   logStep(`Memindai folder aman di ${getOsLabel(hostOsId)}...`);
-  const scan = scanSystem({ paths, osId: hostOsId, force: true, tiers: [1, 2, 3], extraScanDirs: opts.extraScanDirs });
+  const scan = scanSystem({ paths, osId: hostOsId, force: opts.force, tiers: [1, 2, 3], extraScanDirs: opts.extraScanDirs });
   const cleanableRules = scan.results.filter((r) => r.tier <= 2);
   const store = getStorePaths(paths.stateDir);
   const prevConfig = readJsonSafe(store.configPath, {});
@@ -357,7 +414,7 @@ async function runSetupWizard(opts, hostOsId, paths) {
   });
 
   if (runCleanNow) {
-    const cleanRes = runCleanup({ paths, osId: hostOsId, enabledRuleIds: selectedRules, dryRun: false, force: true });
+    const cleanRes = runCleanup({ paths, osId: hostOsId, enabledRuleIds: selectedRules, dryRun: false, force: opts.force });
     printCleanSummary(cleanRes);
   }
 
@@ -374,6 +431,13 @@ async function main() {
   const targetOsId = opts.osOverride || hostOsId;
   const paths = getOsPaths(targetOsId);
   const hostPaths = getOsPaths(hostOsId);
+
+  const problems = validateArgs(opts, targetOsId);
+  if (problems.length > 0) {
+    for (const p of problems) console.error(`${c.red}Error:${c.reset} ${p}`);
+    console.error('Tidak ada file yang diubah. Jalankan "clean-kit --help" untuk daftar opsi.');
+    process.exit(1);
+  }
 
   if (opts.help) { printHelp(targetOsId); return; }
   if (opts.listRules) { printRuleList(targetOsId); return; }
@@ -485,14 +549,16 @@ async function main() {
       }
     }
 
-    const effectiveForce = opts.force || (!opts.once && opts.clean);
+    // `--force` must be explicit: plain `--clean` keeps every rule's age guard
+    // (logs of running agents, in-use caches), exactly what `--scan`/`--dry-run` preview.
+    // Cross-OS runs are dry-run only (blocked above), so they simulate the target OS paths.
     const res = runCleanup({
-      paths: hostPaths,
-      osId: hostOsId,
+      paths,
+      osId: targetOsId,
       onlyRuleIds: opts.only,
       excludeRuleIds: opts.exclude,
       dryRun: opts.dryRun,
-      force: effectiveForce,
+      force: opts.force,
       once: opts.once,
     });
     printCleanSummary(res);
@@ -562,7 +628,7 @@ async function runInstalledMenu(opts, hostOsId, hostPaths) {
   }
 
   if (action === 'dry-run') {
-    const res = runCleanup({ paths: hostPaths, osId: hostOsId, dryRun: true, force: true });
+    const res = runCleanup({ paths: hostPaths, osId: hostOsId, dryRun: true, force: opts.force });
     printCleanSummary(res);
     return;
   }
@@ -576,7 +642,7 @@ async function runInstalledMenu(opts, hostOsId, hostPaths) {
       cancel('Pembersihan dibatalkan.');
       return;
     }
-    const res = runCleanup({ paths: hostPaths, osId: hostOsId, dryRun: false, force: true });
+    const res = runCleanup({ paths: hostPaths, osId: hostOsId, dryRun: false, force: opts.force });
     printCleanSummary(res);
     return;
   }

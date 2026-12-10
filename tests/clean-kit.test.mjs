@@ -2,17 +2,24 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { runCleanup } from '../src/core/cleaner.mjs';
-import { readJsonSafe } from '../src/core/config.mjs';
-import { assertSafeDeleteTarget, clearDirectorySafe, DAY_MS } from '../src/core/fs-safe.mjs';
+import { acquireLock, readJsonSafe, releaseLock } from '../src/core/config.mjs';
+import { localDateKey } from '../src/core/format.mjs';
+import { assertSafeDeleteTarget, clearDirectorySafe, DAY_MS, pruneStaleSubfolders } from '../src/core/fs-safe.mjs';
 import { getOsPaths } from '../src/core/platform.mjs';
 import { scanSystem } from '../src/core/scanner.mjs';
 import { inspectRepoUpdate, pullRepoUpdate } from '../src/core/updater.mjs';
 import { buildSystemdUnits } from '../src/scheduler/linux.mjs';
 import { buildLaunchAgentPlist } from '../src/scheduler/macos.mjs';
 import { buildWindowsTaskXml } from '../src/scheduler/windows.mjs';
+import { getRulesForOs } from '../src/rules/index.mjs';
+import { ensureMacosGhCredentialHelper } from '../src/ui/global-bin.mjs';
+
+// import.meta.dirname only exists on Node >= 20.11; package.json supports Node >= 18.
+const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 function makeTempHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'clean-kit-test-'));
@@ -245,7 +252,7 @@ test('Running clean-kit without args on already-installed non-TTY prints status 
     };
     fs.writeFileSync(path.join(stateDir, 'config.json'), JSON.stringify(originalConfig, null, 2), 'utf8');
 
-    const cliPath = path.resolve(import.meta.dirname, '..', 'bin', 'cli.mjs');
+    const cliPath = path.resolve(TEST_DIR, '..', 'bin', 'cli.mjs');
     const out = execFileSync(process.execPath, [cliPath], {
       env: { ...process.env, HOME: home, USERPROFILE: home },
       encoding: 'utf8',
@@ -350,7 +357,7 @@ test('Firefox cache, desktop apps cache, Playwright cache, and Trash (>30d) clea
 test('CLI handles invalid --os loudly and supports --logs & --only scan filtering', () => {
   const home = makeTempHome();
   try {
-    const cliPath = path.resolve(import.meta.dirname, '..', 'bin', 'cli.mjs');
+    const cliPath = path.resolve(TEST_DIR, '..', 'bin', 'cli.mjs');
     assert.throws(
       () => execFileSync(process.execPath, [cliPath, '--list-rules', '--os=invalid-os'], { encoding: 'utf8', stdio: 'pipe' }),
       /OS tidak dikenali/
@@ -870,4 +877,347 @@ test('dev:playwright-puppeteer never deletes the browser in use: keeps newest pe
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+/**
+ * Fully sandboxed environment for spawning the real CLI: HOME, temp dirs, XDG,
+ * and Windows app-data all point inside `home`, so even a regression in a
+ * `--clean` test can never reach the developer's real caches.
+ */
+function sandboxEnv(home) {
+  const tmp = path.join(home, 'tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  const env = {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    TMPDIR: tmp,
+    TEMP: tmp,
+    TMP: tmp,
+    XDG_CACHE_HOME: path.join(home, '.cache'),
+    XDG_CONFIG_HOME: path.join(home, '.config'),
+    XDG_DATA_HOME: path.join(home, '.local', 'share'),
+    LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    APPDATA: path.join(home, 'AppData', 'Roaming'),
+  };
+  delete env.HF_HOME;
+  delete env.OLLAMA_MODELS;
+  return env;
+}
+
+const CLI_PATH = path.resolve(TEST_DIR, '..', 'bin', 'cli.mjs');
+
+test('CLI fails closed on unknown flags and unknown rule IDs before touching any file', () => {
+  const home = makeTempHome();
+  try {
+    const env = sandboxEnv(home);
+    const oldCache = path.join(env.TMPDIR, 'node-compile-cache', 'old.bin');
+    touchFile(oldCache, 'x', 10 * DAY_MS);
+    const cases = [
+      { args: ['--clean', '--dryrun'], expect: /Opsi tidak dikenal "--dryrun" — maksudnya --dry-run\?/ },
+      { args: ['--clean', '--dry_run'], expect: /maksudnya --dry-run\?/ },
+      { args: ['--clean', '--only', 'dev:typescript-node-cache'], expect: /Opsi tidak dikenal "--only" — maksudnya --only=<nilai>\?/ },
+      { args: ['--clean', '--only=dev:typo-cache'], expect: /ID aturan tidak dikenal di --only=: dev:typo-cache/ },
+      { args: ['--clean', '--exclude=nope'], expect: /ID aturan tidak dikenal di --exclude=: nope/ },
+      { args: ['--clean', '--only='], expect: /--only= kosong/ },
+      { args: ['--clean', '--only=,'], expect: /--only= kosong/ },
+      { args: ['--clean', '--exclude='], expect: /--exclude= kosong/ },
+    ];
+    for (const { args, expect } of cases) {
+      const res = spawnSync(process.execPath, [CLI_PATH, ...args], { env, encoding: 'utf8' });
+      assert.equal(res.status, 1, `exit code for: ${args.join(' ')}`);
+      assert.match(res.stderr, expect);
+      assert.match(res.stderr, /Tidak ada file yang diubah/);
+      assert.ok(fs.existsSync(oldCache), `file must survive: ${args.join(' ')}`);
+    }
+    assert.equal(fs.existsSync(path.join(home, '.clean-kit', 'state.json')), false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('--clean keeps every age guard (same scope as --dry-run preview); only an explicit --force sweeps fresh files', () => {
+  const home = makeTempHome();
+  try {
+    const env = sandboxEnv(home);
+    const only = '--only=dev:typescript-node-cache';
+    const fresh = path.join(env.TMPDIR, 'node-compile-cache', 'fresh.bin');
+    const old = path.join(env.TMPDIR, 'node-compile-cache', 'old.bin');
+    touchFile(fresh, 'f');
+    touchFile(old, 'o', 10 * DAY_MS);
+
+    const preview = execFileSync(process.execPath, [CLI_PATH, '--dry-run', only], { env, encoding: 'utf8' });
+    assert.match(preview, /Simulasi: total dibersihkan 1 B \(1 file\)/);
+
+    execFileSync(process.execPath, [CLI_PATH, '--clean', only], { env, encoding: 'utf8' });
+    assert.equal(fs.existsSync(old), false);
+    assert.ok(fs.existsSync(fresh), 'plain --clean must keep files inside the age guard');
+
+    execFileSync(process.execPath, [CLI_PATH, '--clean', '--force', only], { env, encoding: 'utf8' });
+    assert.equal(fs.existsSync(fresh), false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('Cross-OS --dry-run simulates the target OS paths and real cross-OS --clean stays blocked', { skip: process.platform === 'win32' }, () => {
+  const home = makeTempHome();
+  try {
+    const env = sandboxEnv(home);
+    const winOnlyCache = path.join(env.LOCALAPPDATA, 'Temp', 'typescript', 'old.bin');
+    touchFile(winOnlyCache, 'w', 10 * DAY_MS);
+
+    const out = execFileSync(process.execPath, [CLI_PATH, '--dry-run', '--os=windows', '--only=dev:typescript-node-cache'], { env, encoding: 'utf8' });
+    assert.match(out, /Simulasi: total dibersihkan 1 B \(1 file\)/);
+    assert.ok(fs.existsSync(winOnlyCache));
+
+    const blocked = spawnSync(process.execPath, [CLI_PATH, '--clean', '--os=windows', '--only=dev:typescript-node-cache'], { env, encoding: 'utf8' });
+    assert.equal(blocked.status, 1);
+    assert.match(blocked.stderr, /Blokir keamanan/);
+    assert.ok(fs.existsSync(winOnlyCache));
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('Only a full run marks the day as cleaned, so a manual --only run never makes the nightly --once job skip', () => {
+  const home = makeTempHome();
+  try {
+    const paths = { ...getOsPaths('macos', process.env, home), tmp: path.join(home, 'tmp') };
+    const statePath = path.join(paths.stateDir, 'state.json');
+    const now = new Date();
+
+    runCleanup({ paths, osId: 'macos', onlyRuleIds: ['dev:bun-cache'], now });
+    let state = readJsonSafe(statePath, {});
+    assert.equal(state.lastCleanDate, undefined);
+    assert.equal(state.totalRuns, 1);
+
+    runCleanup({ paths, osId: 'macos', enabledRuleIds: ['dev:bun-cache', 'dev:typescript-node-cache'], excludeRuleIds: ['dev:typescript-node-cache'], now });
+    state = readJsonSafe(statePath, {});
+    assert.equal(state.lastCleanDate, undefined, '--exclude run is partial too');
+    assert.equal(state.totalRuns, 2);
+
+    const nightly = runCleanup({ paths, osId: 'macos', enabledRuleIds: ['dev:bun-cache'], once: true, now });
+    assert.equal(nightly.skipped, false);
+    state = readJsonSafe(statePath, {});
+    assert.equal(state.lastCleanDate, localDateKey(now));
+
+    const again = runCleanup({ paths, osId: 'macos', enabledRuleIds: ['dev:bun-cache'], once: true, now });
+    assert.equal(again.skipped, true);
+    assert.equal(again.reason, 'already_cleaned_today');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('Lock is exclusive across processes, honours live foreign owners, and is only released by its owner', async () => {
+  const home = makeTempHome();
+  try {
+    const lockPath = path.join(home, '.lock');
+    const writeLock = (info) => fs.writeFileSync(lockPath, typeof info === 'string' ? info : JSON.stringify(info), 'utf8');
+
+    // A live foreign owner keeps the lock, and we must not delete it on release.
+    writeLock({ pid: process.ppid, startedAt: Date.now() });
+    assert.equal(acquireLock(lockPath), false);
+    releaseLock(lockPath);
+    assert.ok(fs.existsSync(lockPath));
+    const paths = { ...getOsPaths('macos', process.env, home), tmp: path.join(home, 'tmp'), stateDir: home };
+    const locked = runCleanup({ paths, osId: 'macos', enabledRuleIds: [] });
+    assert.equal(locked.skipped, true);
+    assert.equal(locked.reason, 'locked');
+
+    // Same live PID but far older than staleMs (PID reuse guard) -> taken over.
+    writeLock({ pid: process.ppid, startedAt: Date.now() - 3 * 60 * 60 * 1000 });
+    assert.equal(acquireLock(lockPath), true);
+    assert.equal(readJsonSafe(lockPath, {}).pid, process.pid);
+    releaseLock(lockPath);
+    assert.equal(fs.existsSync(lockPath), false);
+
+    // A live owner inside the 2h cap is honoured even after 30 minutes (old cap was 10 min).
+    writeLock({ pid: process.ppid, startedAt: Date.now() - 30 * 60 * 1000 });
+    assert.equal(acquireLock(lockPath), false);
+
+    // A lock written before the current boot is stale even if its PID now looks alive.
+    // (A 10-year staleMs isolates the boot check from the age cap.)
+    writeLock({ pid: process.ppid, startedAt: Date.now() - os.uptime() * 1000 - 60 * 1000 });
+    assert.equal(acquireLock(lockPath, 10 * 365 * DAY_MS), true);
+    releaseLock(lockPath);
+
+    // PID owned by another user (EPERM on kill(pid, 0)) counts as alive.
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      writeLock({ pid: 1, startedAt: Date.now() });
+      assert.equal(acquireLock(lockPath), false);
+    }
+
+    // Dead owner -> taken over.
+    const deadPid = spawnSync(process.execPath, ['-e', '0']).pid;
+    writeLock({ pid: deadPid, startedAt: Date.now() });
+    assert.equal(acquireLock(lockPath), true);
+    releaseLock(lockPath);
+
+    // Half-written lock: honoured while fresh, reclaimed once past the grace window.
+    writeLock('');
+    assert.equal(acquireLock(lockPath), false);
+    const past = new Date(Date.now() - 60 * 1000);
+    fs.utimesSync(lockPath, past, past);
+    assert.equal(acquireLock(lockPath), true);
+
+    // While we hold it, another process cannot acquire it.
+    const configUrl = pathToFileURL(path.resolve(TEST_DIR, '..', 'src', 'core', 'config.mjs')).href;
+    const child = spawnSync(process.execPath, [
+      '--input-type=module',
+      '-e',
+      `import { acquireLock } from ${JSON.stringify(configUrl)}; process.stdout.write(String(acquireLock(${JSON.stringify(lockPath)})));`,
+    ], { encoding: 'utf8' });
+    assert.equal(child.stdout, 'false');
+    releaseLock(lockPath);
+    assert.equal(fs.existsSync(lockPath), false);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+function unescapeXml(str) {
+  return str
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&amp;', '&');
+}
+
+test('Scheduled jobs fall back to the runtime resolved at setup when node is not on the launchd/systemd PATH', { skip: process.platform === 'win32' }, () => {
+  const home = makeTempHome();
+  try {
+    const fakeCli = path.join(home, 'cli.mjs');
+    const argvFile = path.join(home, 'argv.json');
+    fs.writeFileSync(fakeCli, `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(process.argv.slice(2)));\n`, 'utf8');
+    const bareEnv = { PATH: path.join(home, 'no-such-bin'), HOME: home };
+
+    const runScript = (script, cli, runtime) => {
+      fs.rmSync(argvFile, { force: true });
+      return spawnSync('/bin/sh', ['-c', script, 'clean-kit', cli, runtime], { env: bareEnv, encoding: 'utf8' });
+    };
+
+    // macOS LaunchAgent
+    const plist = buildLaunchAgentPlist({ runtimePath: process.execPath, cliEntry: fakeCli, logPath: path.join(home, 'a.log'), homeDir: home });
+    const progArgs = [...plist.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/)[1].matchAll(/<string>([\s\S]*?)<\/string>/g)]
+      .map((m) => unescapeXml(m[1]));
+    assert.deepEqual(progArgs.slice(3), ['clean-kit', fakeCli, process.execPath]);
+    const mac = runScript(progArgs[2], fakeCli, process.execPath);
+    assert.equal(mac.status, 0, mac.stderr);
+    assert.deepEqual(JSON.parse(fs.readFileSync(argvFile, 'utf8')), ['--clean', '--once']);
+
+    const macNoRuntime = runScript(progArgs[2], fakeCli, '');
+    assert.equal(macNoRuntime.status, 1);
+    assert.match(macNoRuntime.stderr, /node\/bun not found/);
+
+    // Linux systemd unit (the fallback used to drop the CLI path entirely)
+    const { service } = buildSystemdUnits({ runtimePath: process.execPath, cliEntry: fakeCli });
+    const linuxScript = service.match(/ExecStart=\/bin\/sh -c '([^']*)'/)[1];
+    const linux = runScript(linuxScript, fakeCli, process.execPath);
+    assert.equal(linux.status, 0, linux.stderr);
+    assert.deepEqual(JSON.parse(fs.readFileSync(argvFile, 'utf8')), ['--clean', '--once']);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('Codex SQLite logs are removed as a whole set only when every member is idle, even under --force', () => {
+  const home = makeTempHome();
+  try {
+    const rule = getRulesForOs('macos').find((r) => r.id === 'ai:cli-agents-cache');
+    const paths = { ...getOsPaths('macos', process.env, home), tmp: path.join(home, 'tmp') };
+    const codex = path.join(home, '.codex');
+    const p = (name) => path.join(codex, name);
+    const HOUR = 60 * 60 * 1000;
+
+    // Set 1: main DB untouched for 10 days but its WAL is being written now -> live writer.
+    touchFile(p('logs_1.sqlite'), 'aaaa', 10 * DAY_MS);
+    touchFile(p('logs_1.sqlite-wal'), 'ww');
+    touchFile(p('logs_1.sqlite-shm'), 's', 10 * DAY_MS);
+    // Set 2: every member idle for 10 days -> removed together.
+    touchFile(p('logs_2.sqlite'), 'b', 10 * DAY_MS);
+    touchFile(p('logs_2.sqlite-wal'), 'b', 10 * DAY_MS);
+    // Orphan sidecar whose DB is already gone.
+    touchFile(p('logs_3.sqlite-shm'), 'c', 10 * DAY_MS);
+    // Never touched.
+    touchFile(p('auth.json'), '{}', 10 * DAY_MS);
+
+    rule.clean({ paths, osId: 'macos', nowMs: Date.now(), dryRun: false, force: false });
+    for (const name of ['logs_1.sqlite', 'logs_1.sqlite-wal', 'logs_1.sqlite-shm', 'auth.json']) {
+      assert.ok(fs.existsSync(p(name)), `${name} must be kept`);
+    }
+    for (const name of ['logs_2.sqlite', 'logs_2.sqlite-wal', 'logs_3.sqlite-shm']) {
+      assert.equal(fs.existsSync(p(name)), false, `${name} must be removed`);
+    }
+
+    // --force: a set written 10 minutes ago is still live; a set idle for 2 hours goes.
+    const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000);
+    fs.utimesSync(p('logs_1.sqlite-wal'), tenMinAgo, tenMinAgo);
+    touchFile(p('logs_4.sqlite'), 'd', 2 * HOUR);
+    rule.clean({ paths, osId: 'macos', nowMs: Date.now(), dryRun: false, force: true });
+    assert.ok(fs.existsSync(p('logs_1.sqlite')));
+    assert.ok(fs.existsSync(p('logs_1.sqlite-wal')));
+    assert.equal(fs.existsSync(p('logs_4.sqlite')), false);
+    assert.ok(fs.existsSync(p('auth.json')));
+
+    if (process.platform !== 'win32') {
+      // Symlinked main DB: its old real sidecars are NOT orphans and must survive.
+      const liveDb = path.join(home, 'elsewhere', 'live.sqlite');
+      touchFile(liveDb, 'live');
+      fs.symlinkSync(liveDb, p('logs_5.sqlite'));
+      touchFile(p('logs_5.sqlite-wal'), 'w', 10 * DAY_MS);
+      touchFile(p('logs_5.sqlite-shm'), 's', 10 * DAY_MS);
+      // Symlinked fresh WAL beside an old regular main DB: the whole set is left alone.
+      touchFile(p('logs_6.sqlite'), 'm', 10 * DAY_MS);
+      const freshWal = path.join(home, 'elsewhere', 'fresh.wal');
+      touchFile(freshWal, 'w');
+      fs.symlinkSync(freshWal, p('logs_6.sqlite-wal'));
+
+      rule.clean({ paths, osId: 'macos', nowMs: Date.now(), dryRun: false, force: false });
+      for (const name of ['logs_5.sqlite-wal', 'logs_5.sqlite-shm', 'logs_6.sqlite', 'logs_6.sqlite-wal']) {
+        assert.doesNotThrow(() => fs.lstatSync(p(name)), `${name} must be kept`);
+      }
+      assert.ok(fs.existsSync(liveDb));
+      assert.ok(fs.existsSync(freshWal));
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('pruneStaleSubfolders reports an unreadable parent instead of aborting the rule', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const home = makeTempHome();
+  const parent = path.join(home, 'tasks');
+  try {
+    touchFile(path.join(parent, 'task-a', 'x.json'), 'x', 30 * DAY_MS);
+    fs.chmodSync(parent, 0o000);
+    const r = pruneStaleSubfolders(parent, DAY_MS, { nowMs: Date.now(), dryRun: true, paths: { home } });
+    assert.equal(r.available, true);
+    assert.equal(r.skippedLocked, 1);
+    assert.equal(r.files, 0);
+  } finally {
+    try { fs.chmodSync(parent, 0o755); } catch {}
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('macOS gh credential setup never adds a GLOBAL empty credential.helper (keeps Keychain for non-GitHub hosts)', () => {
+  const calls = [];
+  const exec = (cmd, args) => {
+    calls.push([cmd, ...args]);
+    if (cmd === 'git') return { status: 0, stdout: 'osxkeychain\n' };
+    return { status: 0, stdout: '' };
+  };
+  const res = ensureMacosGhCredentialHelper({ platform: 'darwin', exec });
+  assert.equal(res.reason, 'configured');
+  assert.ok(!calls.some((c) => c[0] === 'git' && c.includes('--add')), 'must not write a global credential.helper reset');
+  assert.ok(calls.some((c) => c[0] === 'gh' && c[2] === 'setup-git'));
+
+  const configured = ensureMacosGhCredentialHelper({
+    platform: 'darwin',
+    exec: (cmd) => (cmd === 'git' ? { status: 0, stdout: '\n!/opt/homebrew/bin/gh auth git-credential\n' } : { status: 0, stdout: '' }),
+  });
+  assert.equal(configured.reason, 'already_configured');
 });

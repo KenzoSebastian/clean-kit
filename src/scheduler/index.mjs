@@ -21,7 +21,7 @@ function resolveNodeExecutable(osId) {
 export function installSchedule({ osId, cliEntry, logPath, homeDir, hour = 0, minute = 0 }) {
   const runtimePath = resolveNodeExecutable(osId);
   if (osId === 'macos') {
-    return installMacosSchedule({ cliEntry, logPath, homeDir, hour, minute });
+    return installMacosSchedule({ runtimePath, cliEntry, logPath, homeDir, hour, minute });
   }
   if (osId === 'linux') {
     return installLinuxSchedule({ runtimePath, cliEntry, homeDir, hour, minute });
