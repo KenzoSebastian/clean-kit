@@ -4,9 +4,9 @@ import {
   assertSafeDeleteTarget,
   clearDirectorySafe,
   DAY_MS,
-  dirStats,
   isSymlink,
   pruneFilesOlderThan,
+  pruneStaleSubfolders,
 } from '../core/fs-safe.mjs';
 
 const IDE_APP_NAMES = ['Cursor', 'Windsurf', 'Code', 'Trae', 'Kiro'];
@@ -59,38 +59,6 @@ function pruneOlderCachedDataHashes(cachedDataDir, ctx) {
     bytes += r.bytes;
     files += r.files;
     skippedLocked += r.skippedLocked;
-  }
-  return { available: true, bytes, files, skippedLocked };
-}
-
-function pruneStaleSubfolders(parentDir, minAgeMs, ctx) {
-  if (!parentDir || !fs.existsSync(parentDir) || isSymlink(parentDir)) {
-    return { available: false, bytes: 0, files: 0, skippedLocked: 0 };
-  }
-  let bytes = 0;
-  let files = 0;
-  let skippedLocked = 0;
-  for (const ent of fs.readdirSync(parentDir, { withFileTypes: true })) {
-    if (!ent.isDirectory()) continue;
-    const full = path.join(parentDir, ent.name);
-    if (isSymlink(full)) continue;
-    try {
-      const dirMtime = fs.statSync(full).mtimeMs;
-      const stats = dirStats(full);
-      const latestMs = Math.max(dirMtime, stats.latestMtimeMs);
-      if (ctx.nowMs - latestMs <= minAgeMs) continue;
-      const r = clearDirectorySafe(full, {
-        dryRun: ctx.dryRun,
-        preserveRoot: false,
-        allowedBase: parentDir,
-        homeDir: ctx.paths.home,
-      });
-      bytes += r.bytes;
-      files += r.files;
-      skippedLocked += r.skippedLocked;
-    } catch {
-      skippedLocked += 1;
-    }
   }
   return { available: true, bytes, files, skippedLocked };
 }

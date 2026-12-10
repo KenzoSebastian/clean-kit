@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { clearDirectorySafe, DAY_MS, dirStats, pruneFilesOlderThan } from '../core/fs-safe.mjs';
+import { clearDirectorySafe, DAY_MS, dirStats, isSymlink, pruneFilesOlderThan, pruneStaleSubfolders } from '../core/fs-safe.mjs';
 
 const BUN_THRESHOLD_BYTES = 250 * 1024 * 1024; // 250 MB
 
@@ -45,6 +45,77 @@ function makeDirCacheRule({ id, label, description, os, resolveDirs, ageMs, tier
       return { bytes, files, skippedLocked };
     },
   };
+}
+
+const TOOL_DOWNLOAD_STALE_MS = 30 * DAY_MS;
+
+/**
+ * Download caches of dev tools that re-fetch automatically when an entry is missing:
+ * node-gyp headers, Next.js SWC binaries, DotSlash artifacts, Electron /
+ * electron-builder zips, Deno remote & npm modules, Composer, NuGet HTTP cache,
+ * and Vercel CLI builders. Paths follow each tool's own per-OS cache location.
+ */
+function resolveToolDownloadCacheDirs(ctx) {
+  const home = ctx.paths.home;
+  if (ctx.osId === 'windows') {
+    const local = ctx.paths.localAppData;
+    return [
+      path.join(local, 'node-gyp', 'Cache'),
+      path.join(local, 'next-swc'),
+      path.join(local, 'dotslash'),
+      path.join(local, 'electron', 'Cache'),
+      path.join(local, 'electron-builder', 'Cache'),
+      path.join(local, 'deno'),
+      path.join(local, 'Composer'),
+      path.join(local, 'NuGet', 'v3-cache'),
+      path.join(local, 'com.vercel.cli'),
+    ];
+  }
+  const cacheRoot = ctx.paths.caches; // macOS ~/Library/Caches, Linux $XDG_CACHE_HOME
+  return [
+    ...['node-gyp', 'next-swc', 'dotslash', 'electron', 'electron-builder', 'deno', 'composer', 'com.vercel.cli']
+      .map((name) => path.join(cacheRoot, name)),
+    path.join(home, '.composer', 'cache'),
+    path.join(home, '.local', 'share', 'NuGet', 'v3-cache'),
+    path.join(home, '.local', 'share', 'NuGet', 'http-cache'),
+  ];
+}
+
+/**
+ * Non-forced runs delete only *whole* stale entries (no file touched for 30 days)
+ * plus loose top-level files of that age, so a binary/package that is still in use
+ * is never left half-deleted. `--force` empties the caches completely.
+ */
+function runToolDownloadCaches(ctx) {
+  const seen = new Set();
+  let available = false;
+  let bytes = 0;
+  let files = 0;
+  let skippedLocked = 0;
+  for (const dir of resolveToolDownloadCacheDirs(ctx)) {
+    const resolved = path.resolve(dir);
+    if (seen.has(resolved) || !fs.existsSync(resolved) || isSymlink(resolved)) continue;
+    seen.add(resolved);
+    available = true;
+    const parts = ctx.force
+      ? [clearDirectorySafe(resolved, { dryRun: ctx.dryRun, preserveRoot: true, homeDir: ctx.paths.home })]
+      : [
+        pruneStaleSubfolders(resolved, TOOL_DOWNLOAD_STALE_MS, ctx),
+        pruneFilesOlderThan(resolved, TOOL_DOWNLOAD_STALE_MS, {
+          nowMs: ctx.nowMs,
+          dryRun: ctx.dryRun,
+          preserveRoot: true,
+          homeDir: ctx.paths.home,
+          filter: (full) => path.dirname(full) === resolved,
+        }),
+      ];
+    for (const r of parts) {
+      bytes += r.bytes;
+      files += r.files;
+      skippedLocked += r.skippedLocked || 0;
+    }
+  }
+  return { available, bytes, files, skippedLocked };
 }
 
 export function createDevCacheRules() {
@@ -164,6 +235,22 @@ export function createDevCacheRules() {
         path.join(ctx.paths.home, '.cache', 'puppeteer'),
       ],
     }),
+    {
+      id: 'dev:tool-download-caches',
+      category: 'dev-caches',
+      label: 'Cache Unduhan Tool Dev (node-gyp, Next.js SWC, DotSlash, Electron, Deno, Composer, NuGet, Vercel)',
+      description: 'Binary & paket unduhan yang tidak dipakai > 30 hari dihapus per folder utuh; tool-nya mengunduh ulang otomatis saat dibutuhkan.',
+      os: ['macos', 'linux', 'windows'],
+      tier: 1,
+      defaultEnabled: true,
+      neverTouch: 'Login/config tool (mis. Vercel auth.json di Application Support), ~/.nuget/packages, ~/.composer/auth.json, project vendor/ & node_modules/',
+      scan(ctx) {
+        return runToolDownloadCaches({ ...ctx, dryRun: true });
+      },
+      clean(ctx) {
+        return runToolDownloadCaches(ctx);
+      },
+    },
     makeDirCacheRule({
       id: 'dev:xcode-gradle-cache',
       label: 'Xcode DerivedData, CoreSimulator, CocoaPods, Gradle & Go Cache',

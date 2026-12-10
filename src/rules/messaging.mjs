@@ -38,6 +38,9 @@ function resolveDesktopAppsCacheTargets(ctx) {
       path.join(ctx.paths.appSupport, 'discord', 'Cache', 'Cache_Data'),
       path.join(ctx.paths.appSupport, 'discord', 'Code Cache'),
       path.join(ctx.paths.appSupport, 'Slack', 'Cache', 'Cache_Data'),
+      // Zoom: only URL/WebKit network caches; ZoomCefWebView (may hold SSO cookies) is skipped.
+      path.join(ctx.paths.caches, 'us.zoom.xos', 'fsCachedData'),
+      path.join(ctx.paths.caches, 'us.zoom.xos', 'WebKit'),
     ];
   }
   if (ctx.osId === 'windows') {
@@ -161,7 +164,7 @@ export function createMessagingRules() {
     makeTargetListRule({
       id: 'app:desktop-apps-cache',
       category: 'messaging',
-      label: 'Discord, Slack & Spotify Caches',
+      label: 'Discord, Slack, Spotify & Zoom Caches',
       description: 'Hanya cache HTTP & media sementara (> 3 hari); sesi login & pengaturan tetap aman.',
       os: ['macos', 'linux', 'windows'],
       tier: 1,

@@ -626,3 +626,56 @@ test('interactive prompt helpers keep one terminal row per line and keep the cur
   assert.ok(12 >= down && 12 < down + 8, 'cursor stays visible when moving down');
   assert.equal(computeScrollOffset({ cursor: 17, offset: 0, visible: 8, total: 18, isHeading }), 10, 'offset never runs past the end');
 });
+
+test('dev:tool-download-caches removes only whole stale entries (>30d), keeps in-use entries intact, wipes all under --force, and never touches tool logins', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', process.env, home);
+    const caches = path.join(home, 'Library', 'Caches');
+    const staleDot = path.join(caches, 'dotslash', '10', 'old-artifact', 'rg');
+    // In-use entry: one old file (extracted binary keeps archive mtime) + one fresh file → must stay complete.
+    const inUseOldFile = path.join(caches, 'dotslash', 'bd', 'artifact', 'bin', 'tool');
+    const inUseFreshFile = path.join(caches, 'dotslash', 'bd', 'artifact', '.lock');
+    const staleGyp = path.join(caches, 'node-gyp', '18.0.0', 'include', 'node.h');
+    const staleSwc = path.join(caches, 'next-swc', 'swc-darwin-arm64-15.0.0.tgz');
+    const freshSwc = path.join(caches, 'next-swc', 'swc-darwin-arm64-16.4.6.tgz');
+    const staleNuget = path.join(home, '.local', 'share', 'NuGet', 'v3-cache', 'abc', 'list.json');
+    const vercelAuth = path.join(home, 'Library', 'Application Support', 'com.vercel.cli', 'auth.json');
+    const composerAuth = path.join(home, '.composer', 'auth.json');
+    const nugetPackages = path.join(home, '.nuget', 'packages', 'newtonsoft.json', '13.0.1', 'lib.dll');
+
+    touchFile(staleDot, 'bin', 40 * DAY_MS);
+    fs.utimesSync(path.dirname(staleDot), new Date(Date.now() - 40 * DAY_MS), new Date(Date.now() - 40 * DAY_MS));
+    fs.utimesSync(path.join(caches, 'dotslash', '10'), new Date(Date.now() - 40 * DAY_MS), new Date(Date.now() - 40 * DAY_MS));
+    touchFile(inUseOldFile, 'bin', 90 * DAY_MS);
+    touchFile(inUseFreshFile, 'lock', 1 * DAY_MS);
+    touchFile(staleGyp, 'h', 40 * DAY_MS);
+    for (const d of [path.dirname(staleGyp), path.join(caches, 'node-gyp', '18.0.0')]) fs.utimesSync(d, new Date(Date.now() - 40 * DAY_MS), new Date(Date.now() - 40 * DAY_MS));
+    touchFile(staleSwc, 'tgz', 40 * DAY_MS);
+    touchFile(freshSwc, 'tgz', 2 * DAY_MS);
+    touchFile(staleNuget, '{}', 40 * DAY_MS);
+    for (const d of [path.dirname(staleNuget)]) fs.utimesSync(d, new Date(Date.now() - 40 * DAY_MS), new Date(Date.now() - 40 * DAY_MS));
+    touchFile(vercelAuth, '{"token":"x"}', 90 * DAY_MS);
+    touchFile(composerAuth, '{}', 90 * DAY_MS);
+    touchFile(nugetPackages, 'dll', 90 * DAY_MS);
+
+    runCleanup({ paths, osId: 'macos', enabledRuleIds: ['dev:tool-download-caches'] });
+
+    assert.equal(fs.existsSync(staleDot), false, 'stale DotSlash entry removed');
+    assert.equal(fs.existsSync(inUseOldFile), true, 'old file inside an in-use entry is kept (no half-deleted binary)');
+    assert.equal(fs.existsSync(inUseFreshFile), true);
+    assert.equal(fs.existsSync(staleGyp), false);
+    assert.equal(fs.existsSync(staleSwc), false, 'stale loose top-level archive removed');
+    assert.equal(fs.existsSync(freshSwc), true);
+    assert.equal(fs.existsSync(staleNuget), false);
+
+    const forced = runCleanup({ paths, osId: 'macos', enabledRuleIds: ['dev:tool-download-caches'], force: true });
+    assert.equal(forced.skipped, false);
+    assert.equal(fs.existsSync(inUseOldFile), false, '--force empties the caches');
+    assert.equal(fs.existsSync(freshSwc), false);
+
+    for (const p of [vercelAuth, composerAuth, nugetPackages]) assert.equal(fs.existsSync(p), true, `protected: ${p}`);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

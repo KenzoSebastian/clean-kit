@@ -182,3 +182,48 @@ export function clearDirectorySafe(dirPath, { dryRun = false, preserveRoot = tru
     homeDir,
   });
 }
+
+/**
+ * Deletes whole immediate subfolders of `parentDir` whose newest file (or the
+ * folder itself) has not changed for longer than `minAgeMs`.
+ *
+ * WHY whole folders: caches of downloaded binaries, toolchains, or shadow Git
+ * checkpoints are only valid as a unit. Pruning single files by age could leave
+ * a half-deleted binary/repo that the owning tool still trusts and then crashes
+ * on. Removing the entire stale unit makes the tool simply re-download/rebuild.
+ *
+ * @param {string} parentDir
+ * @param {number} minAgeMs
+ * @param {{ nowMs: number, dryRun: boolean, paths: { home: string } }} ctx
+ */
+export function pruneStaleSubfolders(parentDir, minAgeMs, ctx) {
+  if (!parentDir || !fs.existsSync(parentDir) || isSymlink(parentDir)) {
+    return { available: false, bytes: 0, files: 0, skippedLocked: 0 };
+  }
+  let bytes = 0;
+  let files = 0;
+  let skippedLocked = 0;
+  for (const ent of fs.readdirSync(parentDir, { withFileTypes: true })) {
+    if (!ent.isDirectory()) continue;
+    const full = path.join(parentDir, ent.name);
+    if (isSymlink(full)) continue;
+    try {
+      const dirMtime = fs.statSync(full).mtimeMs;
+      const stats = dirStats(full);
+      const latestMs = Math.max(dirMtime, stats.latestMtimeMs);
+      if (ctx.nowMs - latestMs <= minAgeMs) continue;
+      const r = clearDirectorySafe(full, {
+        dryRun: ctx.dryRun,
+        preserveRoot: false,
+        allowedBase: parentDir,
+        homeDir: ctx.paths.home,
+      });
+      bytes += r.bytes;
+      files += r.files;
+      skippedLocked += r.skippedLocked;
+    } catch {
+      skippedLocked += 1;
+    }
+  }
+  return { available: true, bytes, files, skippedLocked };
+}
