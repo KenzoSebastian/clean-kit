@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runCleanup } from '../src/core/cleaner.mjs';
 import { acquireLock, getStorePaths, readJsonSafe, releaseLock, writeJsonAtomic } from '../src/core/config.mjs';
-import { c, formatBytes, formatDefaultStatus, formatDisplayDateTime, formatTierBadge, formatTierBullet, formatTierHeading, formatTierLabel, formatTierLegend, groupByTier, localDateKey } from '../src/core/format.mjs';
+import { c, formatBytes, formatDefaultStatus, formatDisplayDateTime, formatTierBadge, formatTierBullet, formatTierHeading, formatTierLegend, groupByTier, localDateKey } from '../src/core/format.mjs';
 import { renderTable } from '../src/core/table.mjs';
 import { detectOsId, getOsLabel, getOsPaths, normalizeOsId, SUPPORTED_OS } from '../src/core/platform.mjs';
 import { scanSystem } from '../src/core/scanner.mjs';
@@ -287,11 +287,14 @@ async function runSetupWizard(opts, hostOsId, paths) {
     const picked = await multiSelect({
       message: 'Pilih kategori yang diizinkan untuk dibersihkan (media/login selalu dilindungi):',
       initialValues: initialSelected,
-      items: groupByTier(cleanableRules).flatMap(([, group]) => group).map((r) => ({
-        value: r.id,
-        label: r.label,
-        hint: `[${formatTierLabel(r.tier)} · ${r.available ? formatBytes(r.bytes) : 'belum ada'}]`,
-      })),
+      items: groupByTier(cleanableRules).flatMap(([tier, group]) => [
+        { section: formatTierHeading(tier, group.length) },
+        ...group.map((r) => ({
+          value: r.id,
+          label: r.label,
+          hint: r.available ? formatBytes(r.bytes) : 'belum ada',
+        })),
+      ]),
     });
     if (picked === CANCEL_SYMBOL) { cancel('Setup dibatalkan.'); return; }
     selectedRules = picked;

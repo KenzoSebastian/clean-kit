@@ -11,20 +11,48 @@ const silentOutput = new Writable({
   },
 });
 
-function countPhysicalRows(lines, columns) {
-  const cols = Math.max(columns || 80, 20);
-  let rows = 0;
-  for (const line of lines) {
-    const w = stripVTControlCharacters(line).length;
-    rows += w === 0 ? 1 : Math.ceil(w / cols);
+/**
+ * Cut a line to `columns - 1` visible characters, keeping ANSI colour codes.
+ *
+ * WHY: interactive prompts redraw by moving the cursor up N rows. If any line
+ * soft-wraps, the real row count no longer matches N and every redraw leaves
+ * garbage behind. Truncating guarantees exactly one terminal row per line.
+ */
+export function truncateLine(line, columns) {
+  const max = Math.max((columns || 80) - 1, 10);
+  if (stripVTControlCharacters(line).length <= max) return line;
+  let out = '';
+  let width = 0;
+  for (let i = 0; i < line.length;) {
+    const ansi = line[i] === '\x1b' ? /^\x1b\[[0-9;]*m/.exec(line.slice(i)) : null;
+    if (ansi) { out += ansi[0]; i += ansi[0].length; continue; }
+    if (width >= max - 1) break;
+    out += line[i];
+    width += 1;
+    i += 1;
   }
-  return rows;
+  return `${out}…${c.reset}`;
+}
+
+/**
+ * Pick which slice of a long list is visible so the cursor stays on screen.
+ * Pulls a group heading directly above the cursor into view when possible.
+ * @returns {number} new start offset
+ */
+export function computeScrollOffset({ cursor, offset, visible, total, isHeading = () => false }) {
+  if (total <= visible) return 0;
+  let next = offset;
+  const top = cursor > 0 && isHeading(cursor - 1) ? cursor - 1 : cursor;
+  if (top < next) next = top;
+  if (cursor >= next + visible) next = cursor - visible + 1;
+  return Math.min(Math.max(next, 0), total - visible);
 }
 
 function renderFrame(lines, prevRows) {
   const prefix = prevRows > 0 ? `\x1b[${prevRows}A\x1b[J` : '';
-  process.stdout.write(`${prefix}${lines.join('\n')}\n`);
-  return countPhysicalRows(lines, process.stdout.columns);
+  const fitted = lines.map((line) => truncateLine(line, process.stdout.columns));
+  process.stdout.write(`${prefix}${fitted.join('\n')}\n`);
+  return fitted.length;
 }
 
 export function intro(title) {
@@ -123,44 +151,73 @@ export function selectOne({ message, items, initialValue }) {
   });
 }
 
+/**
+ * Checkbox list. `items` may contain `{ section: string }` entries: non-selectable
+ * group headings that the cursor skips. Long lists scroll inside a window that
+ * fits the terminal height so redraws never spill past the top of the screen.
+ */
 export function multiSelect({ message, items, initialValues = [], required = true }) {
   if (!process.stdin.isTTY) return Promise.resolve(initialValues);
 
+  const options = items.filter((i) => !i.section);
+  const isHeading = (idx) => Boolean(items[idx]?.section);
+  const selectable = items.map((_, idx) => idx).filter((idx) => !isHeading(idx));
+
   return new Promise((resolve) => {
     const selected = new Set(initialValues);
-    let cursor = 0;
+    let cursor = selectable[0] ?? 0;
+    let offset = 0;
     let lastRows = 0;
     let settled = false;
     let errorMsg = '';
     const rl = openRawReader();
 
+    const labelWidth = Math.max(...options.map((i) => i.label.length), 10);
+    const hintWidth = Math.max(...options.map((i) => stripVTControlCharacters(i.hint || '').length), 0);
+
+    const countSelected = () => options.filter((i) => selected.has(i.value)).length;
+
+    function moveCursor(step) {
+      const pos = selectable.indexOf(cursor);
+      cursor = selectable[(pos + step + selectable.length) % selectable.length];
+    }
+
+    function renderItem(item, idx) {
+      if (item.section) return `${c.cyan}│${c.reset}   ${item.section}`;
+      const active = idx === cursor;
+      const box = selected.has(item.value) ? `${c.green}[x]${c.reset}` : `${c.dim}[ ]${c.reset}`;
+      const ptr = active ? `${c.cyan}›${c.reset}` : ' ';
+      const name = item.label.padEnd(labelWidth);
+      const label = active ? `${c.bold}${name}${c.reset}` : name;
+      const hint = item.hint ? `  ${c.dim}${item.hint.padStart(hintWidth)}${c.reset}` : '';
+      return `${c.cyan}│${c.reset} ${ptr} ${box} ${label}${hint}`;
+    }
+
     function draw(finalState = null) {
       if (finalState) {
-        const chosen = items.filter((i) => selected.has(i.value)).map((i) => i.label);
         const lines = [
           `${c.gray}│${c.reset}`,
           finalState === 'cancel'
             ? `${c.red}■${c.reset}  ${message}`
             : `${c.green}◇${c.reset}  ${c.bold}${message}${c.reset}`,
-          `${c.gray}│${c.reset}  ${c.dim}${finalState === 'cancel' ? 'Dibatalkan' : `${chosen.length} aturan dipilih`}${c.reset}`,
+          `${c.gray}│${c.reset}  ${c.dim}${finalState === 'cancel' ? 'Dibatalkan' : `${countSelected()} aturan dipilih`}${c.reset}`,
         ];
         lastRows = renderFrame(lines, lastRows);
         return;
       }
 
+      // Header (2) + footer (1) + error (1) + two scroll markers (2) + 1 spare row.
+      const visible = Math.max(5, (process.stdout.rows || 24) - 7);
+      offset = computeScrollOffset({ cursor, offset, visible, total: items.length, isHeading });
+      const end = Math.min(items.length, offset + visible);
+
       const lines = [
         `${c.gray}│${c.reset}`,
-        `${c.cyan}◆${c.reset}  ${c.bold}${message}${c.reset}`,
+        `${c.cyan}◆${c.reset}  ${c.bold}${message}${c.reset} ${c.dim}(${countSelected()}/${options.length} dipilih)${c.reset}`,
       ];
-      items.forEach((item, idx) => {
-        const active = idx === cursor;
-        const checked = selected.has(item.value);
-        const box = checked ? `${c.green}◼${c.reset}` : `${c.dim}◻${c.reset}`;
-        const ptr = active ? `${c.cyan}▸${c.reset}` : ' ';
-        const label = active ? `${c.bold}${item.label}${c.reset}` : item.label;
-        const hint = item.hint ? ` ${c.dim}${item.hint}${c.reset}` : '';
-        lines.push(`${c.cyan}│${c.reset} ${ptr} ${box} ${label}${hint}`);
-      });
+      if (items.length > visible) lines.push(`${c.cyan}│${c.reset}  ${c.dim}${offset > 0 ? `↑ ${offset} lagi di atas` : ''}${c.reset}`);
+      for (let idx = offset; idx < end; idx++) lines.push(renderItem(items[idx], idx));
+      if (items.length > visible) lines.push(`${c.cyan}│${c.reset}  ${c.dim}${end < items.length ? `↓ ${items.length - end} lagi di bawah` : ''}${c.reset}`);
       if (errorMsg) lines.push(`${c.cyan}│${c.reset}  ${c.yellow}${errorMsg}${c.reset}`);
       lines.push(`${c.cyan}└${c.reset}  ${c.dim}↑/↓ gerak • Space centang • a pilih semua • Enter konfirmasi • Esc batal${c.reset}`);
       lastRows = renderFrame(lines, lastRows);
@@ -178,8 +235,8 @@ export function multiSelect({ message, items, initialValues = [], required = tru
     function onKeypress(str, key = {}) {
       errorMsg = '';
       if (key.name === 'escape' || (key.ctrl && key.name === 'c')) return finish(CANCEL_SYMBOL, 'cancel');
-      if (key.name === 'up' || key.name === 'k') { cursor = (cursor - 1 + items.length) % items.length; draw(); return; }
-      if (key.name === 'down' || key.name === 'j') { cursor = (cursor + 1) % items.length; draw(); return; }
+      if (key.name === 'up' || key.name === 'k') { moveCursor(-1); draw(); return; }
+      if (key.name === 'down' || key.name === 'j') { moveCursor(1); draw(); return; }
       if (key.name === 'space') {
         const v = items[cursor]?.value;
         if (v) { if (selected.has(v)) selected.delete(v); else selected.add(v); }
@@ -187,18 +244,18 @@ export function multiSelect({ message, items, initialValues = [], required = tru
         return;
       }
       if (str === 'a' || (key.ctrl && key.name === 'a')) {
-        if (selected.size === items.length) selected.clear();
-        else items.forEach((i) => selected.add(i.value));
+        if (options.every((i) => selected.has(i.value))) selected.clear();
+        else options.forEach((i) => selected.add(i.value));
         draw();
         return;
       }
       if (key.name === 'return' || key.name === 'enter') {
-        if (required && selected.size === 0) {
+        if (required && countSelected() === 0) {
           errorMsg = 'Pilih minimal 1 aturan menggunakan Space.';
           draw();
           return;
         }
-        const ordered = items.filter((i) => selected.has(i.value)).map((i) => i.value);
+        const ordered = options.filter((i) => selected.has(i.value)).map((i) => i.value);
         return finish(ordered, 'submit');
       }
     }

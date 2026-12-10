@@ -606,3 +606,23 @@ test('renderTable keeps every line the same visible width, wraps long text insid
   assert.ok(out.includes('│ ● Aman (2 aturan)'.replace('● Aman', '\x1b[32m● Aman')), 'section row spans the table');
   assert.equal(visibleLength('\x1b[31mabc\x1b[0m'), 3);
 });
+
+test('interactive prompt helpers keep one terminal row per line and keep the cursor (plus its group heading) inside the scroll window', async () => {
+  const { truncateLine, computeScrollOffset } = await import('../src/ui/prompts.mjs');
+  const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
+
+  const long = `\x1b[32m${'x'.repeat(200)}\x1b[0m`;
+  const cut = truncateLine(long, 40);
+  assert.equal(strip(cut).length, 39, 'truncated to columns - 1 visible chars');
+  assert.ok(strip(cut).endsWith('…'));
+  assert.ok(cut.startsWith('\x1b[32m'), 'colour codes are preserved');
+  assert.equal(truncateLine('pendek', 40), 'pendek');
+
+  const heading = new Set([0, 11]);
+  const isHeading = (i) => heading.has(i);
+  assert.equal(computeScrollOffset({ cursor: 3, offset: 0, visible: 30, total: 18, isHeading }), 0, 'short lists never scroll');
+  assert.equal(computeScrollOffset({ cursor: 1, offset: 5, visible: 8, total: 18, isHeading }), 0, 'heading above the cursor is pulled into view');
+  const down = computeScrollOffset({ cursor: 12, offset: 0, visible: 8, total: 18, isHeading });
+  assert.ok(12 >= down && 12 < down + 8, 'cursor stays visible when moving down');
+  assert.equal(computeScrollOffset({ cursor: 17, offset: 0, visible: 8, total: 18, isHeading }), 10, 'offset never runs past the end');
+});

@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-10 20:38 WIB`
+> **Terakhir Diperbarui:** `2026-12-10 20:41 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki aturan `ai:t3code-runtime` untuk log & cache Electron T3 Code (lulus 16/16 automated tests), dan telah disetujui.
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki aturan `ai:t3code-runtime` untuk log & cache Electron T3 Code (lulus 17/17 automated tests), dan telah disetujui.
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 12 — Perbaikan Tampilan Centang `--setup` (`2026-12-10 20:41 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:41 WIB`)*
+- **Agent:** `Claude Code`
+- **Ringkasan:** `multiSelect` kini scroll setinggi terminal, memotong baris ke lebar terminal, memakai `[x]`/`[ ]` 1-kolom, dan mengelompokkan kategori per level risiko dengan ukuran rata kanan — redraw tidak lagi menumpuk. Test #17.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 17/17 (**PASS**), simulasi pseudo-terminal (**PASS**); wizard asli **NOT RUN** (manual).
+- **Changelog:** [2026-12-10_setup_checklist_scroll_fix.md](./.changelog/2026-12-10_setup_checklist_scroll_fix.md)
 
 ### Checkpoint 11 — Tampilan Tabel di Terminal (`2026-12-10 20:38 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:38 WIB`)*
@@ -36,17 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 15/15 (**PASS**), `clean-kit --scan` dry-run (**PASS**, `--force` 67.7 MB).
 - **Changelog:** [2026-12-10_t3code_runtime_rule.md](./.changelog/2026-12-10_t3code_runtime_rule.md)
 
-### Checkpoint 7 — Daftar ID & Deskripsi Aturan di `--help` (`2026-12-09 22:28 WIB`)
-- **Status:** `COMPLETED ✅` *(Approved: `2026-12-09 22:30 WIB`)*
-- **Agent:** `Antigravity`
-- **Ringkasan:** Memperbarui `printHelp(osId)` dan `printRuleList(osId)` di `bin/cli.mjs` agar langsung menampilkan daftar ID aturan, badge Tier, tag `[khusus --only]`, dan deskripsi untuk dipakai bersama `--only` / `--exclude`.
-- **Verifikasi:** `npm run check` (**PASS**), `npm test` 14/14 (**PASS**), `clean-kit --help` (**PASS**).
-- **Changelog:** [2026-12-09_help_list_rule_ids.md](./.changelog/2026-12-09_help_list_rule_ids.md)
-
 ## Arsip Checkpoint Lama
 
 | Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
 | :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 7 | `2026-12-09 22:28` | Daftar ID & deskripsi aturan di `--help` | `COMPLETED ✅` | [2026-12-09_help_list_rule_ids.md](./.changelog/2026-12-09_help_list_rule_ids.md) |
 | Checkpoint 6 | `2026-12-09 22:24` | Proteksi `explicitOnly` untuk `ai:old-conversations` | `COMPLETED ✅` | [2026-12-09_disable_default_old_conversations.md](./.changelog/2026-12-09_disable_default_old_conversations.md) |
 | Checkpoint 5 | `2026-12-09 13:20` | Pembersihan `.system_generated` & `.db.bak` + modul `ai-ecosystem.mjs` (3 aturan multi-AI) | `COMPLETED ✅` | [2026-12-09_bersih_system_generated_dan_bak.md](./.changelog/2026-12-09_bersih_system_generated_dan_bak.md) |
 | Checkpoint 4 | `2026-12-08 17:08` | Perbaikan 8 edge cases, lock auto-pull, 5 kategori cache baru + `--logs`/`--only`/`--exclude` | `COMPLETED ✅` | [2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md](./.changelog/2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md) |
