@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-10 20:19 WIB`
+> **Terakhir Diperbarui:** `2026-12-10 20:28 WIB`
 
 ## Ringkasan Kondisi Repositori
 CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki aturan `ai:t3code-runtime` untuk log & cache Electron T3 Code (lulus 15/15 automated tests), dan telah disetujui.
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 10 — Label Risiko Bahasa Awam (`2026-12-10 20:28 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:28 WIB`)*
+- **Agent:** `Claude Code`
+- **Ringkasan:** Badge "Tier 1/2/3" diganti `[● Aman]` / `[● Ada Efek Samping]` / `[○ Cuma Dilaporkan]` + tag terpisah `[aktif default]` / `[nyalakan manual]` / `[khusus --only]`, legenda di `--help`, `--list-rules`, `--scan`, dan README. Nilai `tier` di kode/config tetap.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 15/15 (**PASS**), preview CLI (**PASS**); wizard `--setup` **NOT RUN** (manual).
+- **Changelog:** [2026-12-10_plain_language_risk_labels.md](./.changelog/2026-12-10_plain_language_risk_labels.md)
 
 ### Checkpoint 9 — Instruksi Agent Repositori Pribadi (`2026-12-10 20:19 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:19 WIB`)*
@@ -36,17 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 14/14 (**PASS**), `clean-kit --status` (**PASS**).
 - **Changelog:** [2026-12-09_disable_default_old_conversations.md](./.changelog/2026-12-09_disable_default_old_conversations.md)
 
-### Checkpoint 5 — Pembersihan `.system_generated` & Multi-AI Agents (`2026-12-09 13:20 WIB`)
-- **Status:** `COMPLETED ✅` *(Approved: `2026-12-09 13:18 WIB`)*
-- **Agent:** `Antigravity`
-- **Ringkasan:** Menambahkan pembersihan `.system_generated/{logs,steps,tasks,messages}` & `.db.bak` pada `ai-agents.mjs`, serta modul baru `src/rules/ai-ecosystem.mjs` (`ai:cli-agents-cache`, `ai:ide-editors-cache`, `ai:agents-old-checkpoints`) + test #12–#14.
-- **Verifikasi:** `npm run check` (**PASS**), `npm test` 14/14 (**PASS**), `ZERO_LEAKAGE_OK` (**PASS**).
-- **Changelog:** [2026-12-09_bersih_system_generated_dan_bak.md](./.changelog/2026-12-09_bersih_system_generated_dan_bak.md)
-
 ## Arsip Checkpoint Lama
 
 | Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
 | :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 5 | `2026-12-09 13:20` | Pembersihan `.system_generated` & `.db.bak` + modul `ai-ecosystem.mjs` (3 aturan multi-AI) | `COMPLETED ✅` | [2026-12-09_bersih_system_generated_dan_bak.md](./.changelog/2026-12-09_bersih_system_generated_dan_bak.md) |
 | Checkpoint 4 | `2026-12-08 17:08` | Perbaikan 8 edge cases, lock auto-pull, 5 kategori cache baru + `--logs`/`--only`/`--exclude` | `COMPLETED ✅` | [2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md](./.changelog/2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md) |
 | Checkpoint 3 | `2026-12-08 16:23` | Menu aksi terpasang & flag `--setup`/`--reconfigure` | `COMPLETED ✅` | [2026-12-08_menu_aksi_dan_setup_flag.md](./.changelog/2026-12-08_menu_aksi_dan_setup_flag.md) |
 | Checkpoint 2 | `2026-12-08 16:18` | Auto-pull malam hari & flag `--fetch`/`--pull` + `updater.mjs` | `COMPLETED ✅` | [2026-12-08_auto_pull_dan_cek_update.md](./.changelog/2026-12-08_auto_pull_dan_cek_update.md) |

@@ -104,7 +104,7 @@ export function createAiAgentRules() {
       id: 'ai:old-conversations',
       category: 'ai-agents',
       label: 'Riwayat Sesi & Log Teks AI Lama (> 7 hari)',
-      description: 'Opt-in manual: hapus .db & log teks sesi > 7 hari (perhatian: judul di sidebar bisa tertinggal; disarankan hapus lewat UI/agy conversations clean).',
+      description: 'Hapus .db & log teks sesi > 7 hari (perhatian: judul di sidebar bisa tertinggal; disarankan hapus lewat UI/agy conversations clean).',
       os: ['macos', 'linux', 'windows'],
       tier: 2,
       defaultEnabled: false,

@@ -186,7 +186,7 @@ export function createMessagingRules() {
       id: 'system:trash-old',
       category: 'system',
       label: 'File Lama di Trash / Tempat Sampah (> 30 hari)',
-      description: 'Kosongkan file yang sudah mengendap > 30 hari di Trash (opt-in manual).',
+      description: 'Kosongkan file yang sudah mengendap > 30 hari di Trash.',
       os: ['macos', 'linux'],
       tier: 2,
       defaultEnabled: false,

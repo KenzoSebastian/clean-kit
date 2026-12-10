@@ -392,7 +392,7 @@ export function createAiEcosystemRules() {
       id: 'ai:agents-old-checkpoints',
       category: 'ai-agents',
       label: 'Checkpoint & Sesi AI Lama > 14 Hari (Claude file-history / Codex / Cline & Roo tasks)',
-      description: 'Opt-in: hapus snapshot /rewind Claude, sesi Codex, & shadow Git checkpoints Cline/Roo Code > 14 hari.',
+      description: 'Hapus snapshot /rewind Claude, sesi Codex, & shadow Git checkpoints Cline/Roo Code > 14 hari.',
       os: ['macos', 'linux', 'windows'],
       tier: 2,
       defaultEnabled: false,

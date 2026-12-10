@@ -60,8 +60,51 @@ export function rotateLogIfNeeded(logPath, { maxBytes = 256 * 1024, keepBytes = 
   }
 }
 
+/**
+ * User-facing wording for each risk level.
+ *
+ * WHY: `tier` (1/2/3) stays the internal contract used by rules, the scanner,
+ * the cleaner and saved configs — only the words shown to people change.
+ * A tier describes the *consequence* of deleting, never whether a rule is on
+ * by default; that is shown separately via `formatDefaultTag()` because a
+ * tier-2 rule can still be enabled out of the box.
+ *
+ * Symbols are `●`/`○` (not emoji) so legacy Windows consoles render them.
+ */
+export const TIER_INFO = {
+  1: { symbol: '●', name: 'Aman', color: c.green, meaning: 'cuma cache — dibuat ulang otomatis oleh aplikasinya, tidak ada yang hilang' },
+  2: { symbol: '●', name: 'Ada Efek Samping', color: c.yellow, meaning: 'aman, tapi terasa: download ulang file besar, build pertama lebih lambat, atau riwayat lama hilang' },
+  3: { symbol: '○', name: 'Cuma Dilaporkan', color: c.dim, meaning: 'tidak pernah dihapus — hanya ditampilkan ukurannya, kamu yang putuskan' },
+};
+
+function tierInfo(tier) {
+  return TIER_INFO[tier] ?? TIER_INFO[3];
+}
+
+/** Plain (uncolored) label, e.g. for prompt hints that apply their own styling. */
+export function formatTierLabel(tier) {
+  const t = tierInfo(tier);
+  return `${t.symbol} ${t.name}`;
+}
+
 export function formatTierBadge(tier) {
-  if (tier === 1) return `${c.green}[Tier 1 · Aman Otomatis]${c.reset}`;
-  if (tier === 2) return `${c.yellow}[Tier 2 · Opt-in]${c.reset}`;
-  return `${c.dim}[Tier 3 · Laporan Saja]${c.reset}`;
+  const t = tierInfo(tier);
+  return `${t.color}[${t.symbol} ${t.name}]${c.reset}`;
+}
+
+/** Whether a deletable rule is switched on in a fresh setup. Report-only rules get no tag. */
+export function formatDefaultTag(rule) {
+  if (rule.tier >= 3) return '';
+  if (rule.explicitOnly) return ` ${c.yellow}[khusus --only]${c.reset}`;
+  return rule.defaultEnabled ? ` ${c.dim}[aktif default]${c.reset}` : ` ${c.dim}[nyalakan manual]${c.reset}`;
+}
+
+/** Short legend explaining the three levels, printed by --help, --list-rules and --scan. */
+export function formatTierLegend() {
+  const lines = [`${c.bold}Arti label risiko:${c.reset}`];
+  for (const tier of [1, 2, 3]) {
+    lines.push(`  ${formatTierBadge(tier)} ${c.dim}${tierInfo(tier).meaning}${c.reset}`);
+  }
+  lines.push(`  ${c.dim}[aktif default] langsung ikut dibersihkan setelah setup · [nyalakan manual] centang dulu di --setup · [khusus --only] hanya jalan lewat --only=<id>${c.reset}`);
+  return lines.join('\n');
 }

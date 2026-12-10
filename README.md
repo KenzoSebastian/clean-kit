@@ -10,10 +10,15 @@ Dirancang dengan prinsip **Safety-First**: seluruh aturan bersifat *allowlist* t
 
 - **Deteksi OS Otomatis & Pemilih OS:** Mendukung **macOS** (`LaunchAgent`), **Linux / WSL** (`systemd --user` timer), dan **Windows** (`Task Scheduler`).
 - **Pemindaian Sebelum Hapus (`--scan`):** Menghitung ukuran riil setiap kategori aman sebelum kamu memilih apa yang dibersihkan.
-- **3 Tier Keamanan Ketat:**
-  - **Tier 1 (Aman Otomatis):** Cache dev (`bun`, `npm`, `pnpm`, `yarn`, `Homebrew`, `pip`/`uv`, `cargo`, `TypeScript`, `node-compile-cache`), OS disk cache browser, rekaman sementara subagent `/browser` (`> 24 jam`), log runtime & sisa auto-updater (`ShipIt`, `agy.*.old`, `CachedData` lama), serta `Caches` & `Logs` WhatsApp Desktop.
-  - **Tier 2 (Opt-in):** Model AI lokal Chrome (`OptGuideOnDeviceModel`), Chrome Service Worker `CacheStorage`/`ScriptCache` & `component_crx_cache`, serta riwayat sesi AI lama `> 7 hari` (selalu mengecualikan sesi `pinned`/`starred` & melindungi `.user_uploaded/`).
-  - **Tier 3 (Laporan Scan Saja — Tidak Pernah Dihapus Otomatis):** Laporan folder build besar proyek (`node_modules`, `.next`, `dist`, `.astro`, `target` `>= 50 MB`).
+- **3 Label Risiko (apa akibatnya kalau dihapus):**
+
+  | Label | Artinya | Contoh |
+  | :--- | :--- | :--- |
+  | **● Aman** | Cuma cache — dibuat ulang otomatis oleh aplikasinya, tidak ada yang hilang. | Cache `npm`/`bun`/`pnpm`/`Homebrew`/`pip`/`cargo`, cache disk browser, log & cache AI agents/IDE, cache WhatsApp/Discord/Slack/Spotify. |
+  | **● Ada Efek Samping** | Aman, tapi terasa: download ulang file besar, build pertama lebih lambat, atau riwayat lama hilang. | Model AI lokal Chrome (`OptGuideOnDeviceModel`), Xcode `DerivedData`/Gradle, Trash `> 30 hari`, checkpoint & riwayat sesi AI lama. |
+  | **○ Cuma Dilaporkan** | Tidak pernah dihapus — hanya ditampilkan ukurannya, kamu yang putuskan. | Folder build proyek (`node_modules`, `.next`, `dist`, `.astro`, `target` `>= 50 MB`). |
+
+  Label risiko **terpisah** dari status aktif: tiap aturan juga ditandai `[aktif default]` (langsung ikut dibersihkan setelah setup), `[nyalakan manual]` (centang dulu di `--setup`), atau `[khusus --only]` (hanya jalan lewat `--only=<id>`). Daftar lengkap per OS: `clean-kit --list-rules`. *(Untuk kontributor: di kode, label ini adalah field `tier: 1 | 2 | 3`.)*
 - **Jadwal Jam 00:00 + Catch-Up Bangun/Nyala Pagi:**
   - **macOS:** `LaunchAgent` (`StartCalendarInterval` 00:00 + `RunAtLoad` + `StartInterval` 30 menit).
   - **Linux / WSL:** `systemd --user` timer (`OnCalendar=00:00` + `Persistent=true`).
@@ -35,7 +40,7 @@ node ./bin/cli.mjs
 clean-kit
 clean-kit --setup
 
-# 2. Pindai seluruh kategori (Tier 1–3) tanpa menghapus apa pun
+# 2. Pindai ukuran seluruh kategori tanpa menghapus apa pun
 clean-kit --scan
 clean-kit --scan --scan-dir=~/work
 clean-kit --only=app:whatsapp-cache --clean

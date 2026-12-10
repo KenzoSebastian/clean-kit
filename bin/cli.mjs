@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runCleanup } from '../src/core/cleaner.mjs';
 import { acquireLock, getStorePaths, readJsonSafe, releaseLock, writeJsonAtomic } from '../src/core/config.mjs';
-import { c, formatBytes, formatDisplayDateTime, formatTierBadge, localDateKey } from '../src/core/format.mjs';
+import { c, formatBytes, formatDefaultTag, formatDisplayDateTime, formatTierBadge, formatTierLabel, formatTierLegend, localDateKey } from '../src/core/format.mjs';
 import { detectOsId, getOsLabel, getOsPaths, normalizeOsId, SUPPORTED_OS } from '../src/core/platform.mjs';
 import { scanSystem } from '../src/core/scanner.mjs';
 import { inspectRepoUpdate, isEphemeralInstallRoot, pullRepoUpdate, resolvePersistentInstallRoot } from '../src/core/updater.mjs';
@@ -80,7 +80,7 @@ ${c.bold}Penggunaan:${c.reset}
 ${c.bold}Opsi:${c.reset}
   (tanpa opsi)         Menu aksi (jika sudah terpasang) atau setup wizard (jika baru)
   --setup              Buka wizard pengaturan ulang OS, aturan, & jadwal
-  --scan               Pindai file aman dihapus (Tier 1–3) tanpa menghapus apa pun
+  --scan               Pindai ukuran semua kategori tanpa menghapus apa pun
   --clean              Bersihkan aturan aktif sekarang (pakai --force untuk sapu semua cache aman)
   --dry-run            Simulasi pembersihan tanpa mengubah/menghapus file
   --once               Mode scheduler harian (auto-pull + clean maksimal 1x per hari)
@@ -88,22 +88,23 @@ ${c.bold}Opsi:${c.reset}
   --pull               Tarik update terbaru dari remote GitHub sekarang
   --status             Lihat OS, aturan aktif, jadwal, update terakhir, & sisa disk
   --logs               Tampilkan hingga 40 baris riwayat log pembersihan terakhir
-  --list-rules         Tampilkan seluruh aturan pembersihan & tier keamanannya
+  --list-rules         Tampilkan seluruh aturan pembersihan & label risikonya
   --only=<id1,id2>     Batasi --scan/--clean ke ID aturan tertentu saja
   --exclude=<id1,id2>  Kecualikan ID aturan tertentu saat --scan/--clean
   --os=macos|linux|win Inspeksi/simulasi aturan untuk OS tertentu
-  --scan-dir=<path>    Tambahkan folder workspace ekstra saat --scan (laporan Tier 3)
+  --scan-dir=<path>    Tambahkan folder workspace ekstra saat --scan (cuma dilaporkan)
   --schedule           Pasang jadwal otomatis 00:00 (+ catch-up bangun/nyala pagi)
   --no-schedule        Lewati pemasangan jadwal otomatis saat setup
   --uninstall          Lepas jadwal otomatis background di OS aktif
   -y, --yes            Lewati prompt interaktif saat setup (pakai default aman)
   -h, --help           Tampilkan bantuan ini`);
 
+  console.log(`\n${formatTierLegend()}`);
+
   const rules = getRulesForOs(osId);
   console.log(`\n${c.bold}Daftar ID Aturan untuk ${getOsLabel(osId)} (${rules.length} aturan, pakai di --only / --exclude):${c.reset}`);
   for (const r of rules) {
-    const explicitTag = r.explicitOnly ? ` ${c.yellow}[khusus --only]${c.reset}` : '';
-    console.log(`  ${c.cyan}${r.id}${c.reset} ${formatTierBadge(r.tier)}${explicitTag}`);
+    console.log(`  ${c.cyan}${r.id}${c.reset} ${formatTierBadge(r.tier)}${formatDefaultTag(r)}`);
     console.log(`    ${c.dim}${r.description}${c.reset}`);
   }
   console.log('');
@@ -112,9 +113,9 @@ ${c.bold}Opsi:${c.reset}
 function printRuleList(osId) {
   const rules = getRulesForOs(osId);
   console.log(`\n${c.bold}Daftar Aturan clean-kit untuk ${getOsLabel(osId)} (${rules.length} aturan):${c.reset}\n`);
+  console.log(`${formatTierLegend()}\n`);
   for (const r of rules) {
-    const explicitTag = r.explicitOnly ? ` ${c.yellow}[khusus --only]${c.reset}` : '';
-    console.log(`  • ${c.bold}${r.id}${c.reset} — ${r.label} ${formatTierBadge(r.tier)}${explicitTag}`);
+    console.log(`  • ${c.bold}${r.id}${c.reset} — ${r.label} ${formatTierBadge(r.tier)}${formatDefaultTag(r)}`);
     console.log(`    ${c.dim}${r.description}${c.reset}`);
     if (r.neverTouch) console.log(`    ${c.dim}Dilindungi: ${r.neverTouch}${c.reset}`);
   }
@@ -132,9 +133,10 @@ function printScanReport(scan) {
   }
   console.log('');
   console.log(`${c.bold}Ringkasan Potensi Hemat:${c.reset}`);
-  console.log(`  Tier 1 (Aman Otomatis) : ${c.green}${formatBytes(scan.summary.tier1Bytes)}${c.reset}`);
-  console.log(`  Tier 2 (Opt-in Aman)   : ${c.yellow}${formatBytes(scan.summary.tier2Bytes)}${c.reset}`);
-  console.log(`  Tier 3 (Laporan Saja)  : ${c.dim}${formatBytes(scan.summary.tier3ReportBytes)} (tidak dihapus otomatis)${c.reset}\n`);
+  console.log(`  ${formatTierBadge(1)}             : ${c.green}${formatBytes(scan.summary.tier1Bytes)}${c.reset}`);
+  console.log(`  ${formatTierBadge(2)} : ${c.yellow}${formatBytes(scan.summary.tier2Bytes)}${c.reset}`);
+  console.log(`  ${formatTierBadge(3)}  : ${c.dim}${formatBytes(scan.summary.tier3ReportBytes)} (tidak pernah dihapus otomatis)${c.reset}\n`);
+  console.log(`${formatTierLegend()}\n`);
 }
 
 function printCleanSummary(res) {
@@ -254,7 +256,7 @@ async function runSetupWizard(opts, hostOsId, paths) {
       items: cleanableRules.map((r) => ({
         value: r.id,
         label: r.label,
-        hint: `[Tier ${r.tier} · ${r.available ? formatBytes(r.bytes) : 'belum ada'}]`,
+        hint: `[${formatTierLabel(r.tier)} · ${r.available ? formatBytes(r.bytes) : 'belum ada'}]`,
       })),
     });
     if (picked === CANCEL_SYMBOL) { cancel('Setup dibatalkan.'); return; }
