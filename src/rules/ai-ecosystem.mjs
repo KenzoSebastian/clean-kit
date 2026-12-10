@@ -280,6 +280,64 @@ function runOldAgentCheckpoints(ctx) {
   return { available, bytes, files, skippedLocked };
 }
 
+/**
+ * T3 Code runtime cleanup (`~/.t3` + Electron profile `t3code-v2`).
+ *
+ * WHY logs never use a blind `--force` wipe: T3 Code usually runs 24/7, so the
+ * active `*.trace.ndjson`, `renderer-history.ndjson`, and per-thread
+ * `provider/events.<threadId>.log` files may be open by the writer. Age (> 7 days)
+ * is the only signal used for them. Under `--force`, only rotated archives
+ * (`*.ndjson.<n>`, already closed by T3's own rotation) are swept regardless of age.
+ *
+ * Thread history lives in `statev2.sqlite` (never touched), so pruning provider
+ * debug logs does not create sidebar "ghost threads" like the Antigravity case.
+ */
+const T3_ROTATED_LOG = /\.ndjson\.\d+$/;
+const T3_ELECTRON_CACHE_SUBS = [
+  ['Cache', 'Cache_Data'],
+  ['Code Cache'],
+  ['GPUCache'],
+  ['DawnGraphiteCache'],
+  ['DawnWebGPUCache'],
+  ['GraphiteDawnCache'],
+];
+
+function runT3CodeRuntime(ctx) {
+  let available = false;
+  let bytes = 0;
+  let files = 0;
+  let skippedLocked = 0;
+
+  const logsDir = path.join(ctx.paths.home, '.t3', 'userdata', 'logs');
+  if (fs.existsSync(logsDir) && !isSymlink(logsDir)) {
+    available = true;
+    const maxAge = 7 * DAY_MS;
+    const r = pruneFilesOlderThan(logsDir, 0, {
+      nowMs: ctx.nowMs,
+      dryRun: ctx.dryRun,
+      preserveRoot: true,
+      homeDir: ctx.paths.home,
+      filter: (_full, name, st) => (ctx.force && T3_ROTATED_LOG.test(name)) || ctx.nowMs - st.mtimeMs > maxAge,
+    });
+    bytes += r.bytes;
+    files += r.files;
+    skippedLocked += r.skippedLocked;
+  }
+
+  const appDir = path.join(ctx.paths.appSupport, 't3code-v2');
+  if (fs.existsSync(appDir) && !isSymlink(appDir)) {
+    for (const segments of T3_ELECTRON_CACHE_SUBS) {
+      const r = pruneDirAgeOrForce(path.join(appDir, ...segments), 3 * DAY_MS, ctx);
+      if (r.available) available = true;
+      bytes += r.bytes;
+      files += r.files;
+      skippedLocked += r.skippedLocked;
+    }
+  }
+
+  return { available, bytes, files, skippedLocked };
+}
+
 export function createAiEcosystemRules() {
   return [
     {
@@ -312,6 +370,22 @@ export function createAiEcosystemRules() {
       },
       clean(ctx) {
         return runIdeEditorsCache(ctx);
+      },
+    },
+    {
+      id: 'ai:t3code-runtime',
+      category: 'ai-agents',
+      label: 'T3 Code Runtime Logs & Electron Cache',
+      description: 'Hapus log ~/.t3 > 7 hari (rotasi *.ndjson.N juga saat --force) & cache Electron t3code-v2 > 3 hari; thread, login, & settings aman.',
+      os: ['macos', 'linux', 'windows'],
+      tier: 1,
+      defaultEnabled: true,
+      neverTouch: 'statev2.sqlite*, server-owner.sqlite*, secrets/, clerk/, providers/, attachments/, worktrees/, scratch/, settings.json, keybindings.json, IndexedDB, Local Storage, Partitions, Cookies',
+      scan(ctx) {
+        return runT3CodeRuntime({ ...ctx, dryRun: true });
+      },
+      clean(ctx) {
+        return runT3CodeRuntime(ctx);
       },
     },
     {

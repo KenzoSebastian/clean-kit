@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-09 22:30 WIB`
+> **Terakhir Diperbarui:** `2026-12-10 09:15 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini menampilkan daftar lengkap ID & deskripsi aturan langsung di `clean-kit --help`, lulus seluruh 14/14 automated tests, dan telah disetujui.
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki aturan `ai:t3code-runtime` untuk log & cache Electron T3 Code (lulus 15/15 automated tests), dan telah disetujui.
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 8 — Aturan Pembersihan T3 Code `ai:t3code-runtime` (`2026-12-10 09:15 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 09:19 WIB`)*
+- **Agent:** `Claude Code`
+- **Ringkasan:** Menambahkan aturan Tier 1 `ai:t3code-runtime` di `ai-ecosystem.mjs`: log `~/.t3/userdata/logs` > 7 hari (rotasi `*.ndjson.N` juga saat `--force`, log aktif tidak pernah di-wipe paksa) & cache Electron `t3code-v2` > 3 hari; state thread, secrets, & login tidak tersentuh. Test #15.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 15/15 (**PASS**), `clean-kit --scan` dry-run (**PASS**, `--force` 67.7 MB).
+- **Changelog:** [2026-12-10_t3code_runtime_rule.md](./.changelog/2026-12-10_t3code_runtime_rule.md)
 
 ### Checkpoint 7 — Daftar ID & Deskripsi Aturan di `--help` (`2026-12-09 22:28 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-09 22:30 WIB`)*
@@ -36,17 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 11/11 (**PASS**), `clean-kit --list-rules`/`--status`/`--logs` (**PASS**).
 - **Changelog:** [2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md](./.changelog/2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md)
 
-### Checkpoint 3 — Menu Aksi Terpasang & Flag `--setup` (`2026-12-08 16:23 WIB`)
-- **Status:** `COMPLETED ✅`
-- **Agent:** `Antigravity`
-- **Ringkasan:** Mengubah perilaku `clean-kit` tanpa argumen saat sudah terpasang: TTY menampilkan menu aksi harian (`scan`, `dry-run`, `clean`, `status`, `update`, `setup`), non-TTY menampilkan `--status` tanpa menimpa `config.json`, serta menambahkan flag `--setup`/`--reconfigure` dan test #8.
-- **Verifikasi:** `npm run check` (**PASS**), `npm test` 8/8 (**PASS**), `clean-kit --help` (**PASS**).
-- **Changelog:** [2026-12-08_menu_aksi_dan_setup_flag.md](./.changelog/2026-12-08_menu_aksi_dan_setup_flag.md)
-
 ## Arsip Checkpoint Lama
 
 | Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
 | :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 3 | `2026-12-08 16:23` | Menu aksi terpasang & flag `--setup`/`--reconfigure` | `COMPLETED ✅` | [2026-12-08_menu_aksi_dan_setup_flag.md](./.changelog/2026-12-08_menu_aksi_dan_setup_flag.md) |
 | Checkpoint 2 | `2026-12-08 16:18` | Auto-pull malam hari & flag `--fetch`/`--pull` + `updater.mjs` | `COMPLETED ✅` | [2026-12-08_auto_pull_dan_cek_update.md](./.changelog/2026-12-08_auto_pull_dan_cek_update.md) |
 | Checkpoint 1 | `2026-12-08 15:35` | Inisialisasi `clean-kit` modular lintas OS + 6 safety tests | `COMPLETED ✅` | [2026-12-08_inisialisasi_clean_kit_modular.md](./.changelog/2026-12-08_inisialisasi_clean_kit_modular.md) |
 

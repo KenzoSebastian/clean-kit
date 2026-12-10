@@ -522,3 +522,65 @@ test('Opt-in ai:agents-old-checkpoints prunes >14d Claude file-history, Codex se
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('ai:t3code-runtime prunes old ~/.t3 logs & Electron caches, sweeps rotated traces only under --force, and never touches thread state or auth', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', process.env, home);
+    const logs = path.join(home, '.t3', 'userdata', 'logs');
+    const appDir = path.join(home, 'Library', 'Application Support', 't3code-v2');
+
+    const oldProviderLog = path.join(logs, 'provider', 'events.old-thread.log');
+    const oldTerminalLog = path.join(logs, 'terminals', 'term-old.log');
+    const freshRotated = path.join(logs, 'server.trace.ndjson.1');
+    const activeTrace = path.join(logs, 'server.trace.ndjson');
+    const activeProviderLog = path.join(logs, 'provider', 'events.active-thread.log');
+    const oldCodeCache = path.join(appDir, 'Code Cache', 'js', 'index');
+    const oldCacheData = path.join(appDir, 'Cache', 'Cache_Data', 'f_001');
+    const freshGpuCache = path.join(appDir, 'GPUCache', 'data_0');
+
+    touchFile(oldProviderLog, 'old', 10 * DAY_MS);
+    touchFile(oldTerminalLog, 'old', 10 * DAY_MS);
+    touchFile(freshRotated, 'rotated', 1 * DAY_MS);
+    touchFile(activeTrace, 'active', 0);
+    touchFile(activeProviderLog, 'active', 1 * DAY_MS);
+    touchFile(oldCodeCache, 'v8', 5 * DAY_MS);
+    touchFile(oldCacheData, 'http', 5 * DAY_MS);
+    touchFile(freshGpuCache, 'gpu', 1 * DAY_MS);
+
+    const protectedFiles = [
+      path.join(home, '.t3', 'userdata', 'statev2.sqlite'),
+      path.join(home, '.t3', 'userdata', 'statev2.sqlite-wal'),
+      path.join(home, '.t3', 'userdata', 'secrets', 'token.bin'),
+      path.join(home, '.t3', 'userdata', 'settings.json'),
+      path.join(home, '.t3', 'userdata', 'providers', 'antigravity', 'state.json'),
+      path.join(home, '.t3', 'scratch', 'thread-x', 'notes.md'),
+      path.join(appDir, 'Cookies'),
+      path.join(appDir, 'Local Storage', 'leveldb', '000003.log'),
+      path.join(appDir, 'IndexedDB', 'db', '000003.log'),
+    ];
+    for (const f of protectedFiles) touchFile(f, 'KEEP_ME', 30 * DAY_MS);
+
+    // Scheduled (age-based) run: rotated-but-fresh trace survives.
+    const scheduled = runCleanup({ paths, osId: 'macos', enabledRuleIds: ['ai:t3code-runtime'], force: false });
+    assert.equal(scheduled.skipped, false);
+    for (const cleaned of [oldProviderLog, oldTerminalLog, oldCodeCache, oldCacheData]) {
+      assert.equal(fs.existsSync(cleaned), false, `expected cleaned: ${cleaned}`);
+    }
+    for (const kept of [freshRotated, activeTrace, activeProviderLog, freshGpuCache]) {
+      assert.equal(fs.existsSync(kept), true, `expected kept on scheduled run: ${kept}`);
+    }
+
+    // --force: rotated archive goes, active writer files still stay.
+    runCleanup({ paths, osId: 'macos', enabledRuleIds: ['ai:t3code-runtime'], force: true });
+    assert.equal(fs.existsSync(freshRotated), false, 'rotated trace must be swept under --force');
+    assert.equal(fs.existsSync(activeTrace), true, 'active trace must never be force-wiped');
+    assert.equal(fs.existsSync(activeProviderLog), true, 'recent provider log must never be force-wiped');
+
+    for (const kept of protectedFiles) {
+      assert.equal(fs.existsSync(kept), true, `protected file must remain: ${kept}`);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
