@@ -679,3 +679,37 @@ test('dev:tool-download-caches removes only whole stale entries (>30d), keeps in
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('ai:cli-agents-cache cleans old Hermes/Factory/Qwen/goose logs but never their sessions, state DB, or credentials', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('linux', { XDG_CACHE_HOME: '', XDG_CONFIG_HOME: '', XDG_DATA_HOME: '' }, home);
+    const oldLogs = [
+      path.join(home, '.hermes', 'logs', 'gateway.log'),
+      path.join(home, '.hermes', 'profiles', 'work', 'logs', 'errors.log'),
+      path.join(home, '.factory', 'logs', 'droid-log-single.log'),
+      path.join(home, '.qwen', 'logs', 'runs', 'run-1', 'qwen.log'),
+      path.join(home, '.local', 'state', 'goose', 'logs', 'cli', 'goose.log'),
+    ];
+    const freshHermesLog = path.join(home, '.hermes', 'logs', 'gateway.1.log');
+    const protectedFiles = [
+      path.join(home, '.hermes', 'state.db'),
+      path.join(home, '.hermes', 'auth.json'),
+      path.join(home, '.hermes', 'sessions', 'old-chat.jsonl'),
+      path.join(home, '.factory', 'sessions', '-home-me-app', 'sess.jsonl'),
+      path.join(home, '.qwen', 'logs', 'sessions', 'p1', 's1', 'segments', '0.jsonl'),
+      path.join(home, '.local', 'share', 'goose', 'sessions', 'sessions.db'),
+    ];
+    for (const f of oldLogs) touchFile(f, 'log', 20 * DAY_MS);
+    touchFile(freshHermesLog, 'log', 1 * DAY_MS);
+    for (const f of protectedFiles) touchFile(f, 'keep', 60 * DAY_MS);
+
+    runCleanup({ paths, osId: 'linux', enabledRuleIds: ['ai:cli-agents-cache'] });
+
+    for (const f of oldLogs) assert.equal(fs.existsSync(f), false, `old log removed: ${f}`);
+    assert.equal(fs.existsSync(freshHermesLog), true);
+    for (const f of protectedFiles) assert.equal(fs.existsSync(f), true, `protected: ${f}`);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

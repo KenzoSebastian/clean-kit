@@ -63,6 +63,18 @@ function pruneOlderCachedDataHashes(cachedDataDir, ctx) {
   return { available: true, bytes, files, skippedLocked };
 }
 
+function listSubdirs(dir) {
+  if (!dir || !fs.existsSync(dir) || isSymlink(dir)) return [];
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true })
+      .filter((ent) => ent.isDirectory())
+      .map((ent) => path.join(dir, ent.name))
+      .filter((full) => !isSymlink(full));
+  } catch {
+    return [];
+  }
+}
+
 function runCliAgentsCache(ctx) {
   const claudeRoot = path.join(ctx.paths.home, '.claude');
   const codexRoot = path.join(ctx.paths.home, '.codex');
@@ -90,6 +102,17 @@ function runCliAgentsCache(ctx) {
     { dir: path.join(copilotRoot, 'cache'), ageMs: 3 * DAY_MS },
     { dir: path.join(copilotRoot, 'tmp'), ageMs: 3 * DAY_MS },
     { dir: path.join(ctx.paths.caches, 'copilot'), ageMs: 3 * DAY_MS },
+    // Hermes Agent (Nous Research): gateway/error logs only — never state.db, auth.json, sessions/, memory or skills
+    { dir: path.join(ctx.paths.home, '.hermes', 'logs'), ageMs: 7 * DAY_MS },
+    ...listSubdirs(path.join(ctx.paths.home, '.hermes', 'profiles'))
+      .map((profileDir) => ({ dir: path.join(profileDir, 'logs'), ageMs: 7 * DAY_MS })),
+    // Factory Droid: CLI operational logs (sessions/ are handled by ai:agents-old-checkpoints)
+    { dir: path.join(ctx.paths.home, '.factory', 'logs'), ageMs: 3 * DAY_MS },
+    // Qwen Code: per-run process logs only (logs/sessions/ holds conversation segments → untouched)
+    { dir: path.join(ctx.paths.home, '.qwen', 'logs', 'runs'), ageMs: 7 * DAY_MS },
+    // goose (Block): CLI system logs + macOS desktop logs (sessions.db untouched)
+    { dir: path.join(ctx.paths.home, '.local', 'state', 'goose', 'logs'), ageMs: 7 * DAY_MS },
+    { dir: path.join(ctx.paths.home, 'Library', 'Logs', 'Goose'), ageMs: 7 * DAY_MS },
   ];
 
   const seen = new Set();
@@ -311,12 +334,12 @@ export function createAiEcosystemRules() {
     {
       id: 'ai:cli-agents-cache',
       category: 'ai-agents',
-      label: 'Cache & Debug Logs CLI AI Agents (Claude Code / Codex / OpenCode / Copilot)',
+      label: 'Cache & Debug Logs CLI AI Agents (Claude Code / Codex / OpenCode / Copilot / Hermes / Factory / Qwen / goose)',
       description: 'Hanya debug logs, shell snapshots, & cache runtime sementara (> 3–7 hari); login, config, MEMORY.md, & chat history tetap utuh.',
       os: ['macos', 'linux', 'windows'],
       tier: 1,
       defaultEnabled: true,
-      neverTouch: '~/.claude.json, settings.json, MEMORY.md, auth.json, opencode.db, ~/.gemini/tmp/chats, skills/',
+      neverTouch: '~/.claude.json, settings.json, MEMORY.md, auth.json, opencode.db, ~/.gemini/tmp/chats, skills/, ~/.hermes/state.db & sessions/, ~/.factory/sessions, ~/.qwen/logs/sessions, goose sessions.db',
       scan(ctx) {
         return runCliAgentsCache({ ...ctx, dryRun: true });
       },
