@@ -4,7 +4,7 @@
 > **Terakhir Diperbarui:** `2026-12-10 20:55 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki aturan `ai:t3code-runtime` untuk log & cache Electron T3 Code (lulus 22/22 automated tests), dan telah disetujui.
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki 27 aturan di macOS (26 Linux, 25 Windows) mencakup cache dev & tool unduhan, browser, AI agents (Claude Code, Codex, Antigravity, Hermes, Gemini CLI, Qwen, Factory, goose, T3 Code, IDE AI), aplikasi chat/desktop, versi lama CLI, serta laporan model AI lokal & SDK besar; tampilan CLI berbasis tabel dengan label risiko bahasa awam (lulus 22/22 automated tests).
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
 
