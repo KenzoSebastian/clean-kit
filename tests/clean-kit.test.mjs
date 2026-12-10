@@ -820,3 +820,14 @@ test('report:ai-models-and-sdks only reports local AI models & SDK downloads and
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('shortenLabel keeps checklist labels short with "…" so the size column stays visible', async () => {
+  const { shortenLabel } = await import('../src/ui/prompts.mjs');
+  const long = 'Cache Unduhan Tool Dev (node-gyp, Next.js SWC, DotSlash, Electron, Deno, Composer, NuGet, Vercel)';
+  assert.equal(shortenLabel(long, 52), 'Cache Unduhan Tool Dev (node-gyp, Next.js SWC, …)');
+  assert.equal(shortenLabel('Cache & Debug Logs CLI AI Agents (Claude Code / Codex / OpenCode / Copilot)', 52), 'Cache & Debug Logs CLI AI Agents (Claude Code / …)');
+  assert.equal(shortenLabel(long, 28), 'Cache Unduhan Tool Dev (…)');
+  assert.equal(shortenLabel('Xcode DerivedData, CoreSimulator, CocoaPods, Gradle & Go Cache', 30).length, 30);
+  assert.equal(shortenLabel('Telegram Desktop Cache', 52), 'Telegram Desktop Cache');
+  for (const w of [12, 20, 40, 52]) assert.ok(shortenLabel(long, w).length <= w);
+});

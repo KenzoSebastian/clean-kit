@@ -1,10 +1,10 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-10 20:55 WIB`
+> **Terakhir Diperbarui:** `2026-12-10 21:02 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki 27 aturan di macOS (26 Linux, 25 Windows) mencakup cache dev & tool unduhan, browser, AI agents (Claude Code, Codex, Antigravity, Hermes, Gemini CLI, Qwen, Factory, goose, T3 Code, IDE AI), aplikasi chat/desktop, versi lama CLI, serta laporan model AI lokal & SDK besar; tampilan CLI berbasis tabel dengan label risiko bahasa awam (lulus 22/22 automated tests).
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki 27 aturan di macOS (26 Linux, 25 Windows) mencakup cache dev & tool unduhan, browser, AI agents (Claude Code, Codex, Antigravity, Hermes, Gemini CLI, Qwen, Factory, goose, T3 Code, IDE AI), aplikasi chat/desktop, versi lama CLI, serta laporan model AI lokal & SDK besar; tampilan CLI berbasis tabel dengan label risiko bahasa awam (lulus 23/23 automated tests).
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
 
@@ -18,7 +18,7 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 ### Checkpoint 12 — Perbaikan Tampilan Centang `--setup` (`2026-12-10 20:41 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:41 WIB`)*
 - **Agent:** `Claude Code`
-- **Ringkasan:** `multiSelect` kini scroll setinggi terminal, memotong baris ke lebar terminal, memakai `[x]`/`[ ]` 1-kolom, dan mengelompokkan kategori per level risiko dengan ukuran rata kanan — redraw tidak lagi menumpuk. Test #17.
+- **Ringkasan:** `multiSelect` kini scroll setinggi terminal, memotong baris ke lebar terminal, memakai `[x]`/`[ ]` 1-kolom, dan mengelompokkan kategori per level risiko dengan ukuran rata kanan — redraw tidak lagi menumpuk; label panjang dipendekkan dengan `…` (maks 52 karakter) agar ukuran selalu terlihat. Test #17 & #23.
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 17/17 (**PASS**), simulasi pseudo-terminal (**PASS**); wizard asli **NOT RUN** (manual).
 - **Changelog:** [2026-12-10_setup_checklist_scroll_fix.md](./.changelog/2026-12-10_setup_checklist_scroll_fix.md)
 

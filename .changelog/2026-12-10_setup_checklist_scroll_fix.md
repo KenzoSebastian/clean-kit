@@ -17,6 +17,12 @@ Daftar centang `--setup` berantakan saat digerakkan/dicentang:
 - **`[MODIFIED]` `bin/cli.mjs`:** Item wizard `--setup` dikelompokkan per level risiko (judul `● Aman` / `● Ada Efek Samping`), hint hanya ukuran (`800.8 MB` / `belum ada`).
 - **`[MODIFIED]` `tests/clean-kit.test.mjs`:** Test #17 untuk `truncateLine()` & `computeScrollOffset()`.
 
+## Revisi `2026-12-10 21:02 WIB` (permintaan pemilik)
+- **Masalah:** label aturan yang panjang (mis. daftar semua agent/tool) membuat lebar kolom nama ~100 karakter sehingga kolom ukuran terdorong keluar layar.
+- **`[MODIFIED]` `src/ui/prompts.mjs`:** `shortenLabel()` memendekkan label ke maks 52 karakter (atau sisa lebar terminal) dengan `…` — mempertahankan nama + item awal: `Cache Unduhan Tool Dev (node-gyp, Next.js SWC, …)`; lebar kolom dihitung ulang tiap redraw sehingga ukuran selalu terlihat.
+- **`[MODIFIED]` `tests/clean-kit.test.mjs`:** Test #23 untuk `shortenLabel()`.
+- Verifikasi revisi: `npm run check` **PASS**, `npm test` 23/23 **PASS**, simulasi pseudo-terminal 120 & 80 kolom dengan label aturan asli: semua baris 71 kolom, ukuran rata kanan **PASS**.
+
 ## Hasil Verifikasi
 - `npm run check`: **PASS**
 - `npm test`: **PASS** (`17/17` tests)

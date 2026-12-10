@@ -48,6 +48,31 @@ export function computeScrollOffset({ cursor, offset, visible, total, isHeading 
   return Math.min(Math.max(next, 0), total - visible);
 }
 
+/**
+ * Shorten a rule label to `width` characters for the checklist.
+ * Long "Name (a, b, c, d)" labels keep the name and as many list items as fit,
+ * ending with "…)": "Cache Unduhan Tool Dev (node-gyp, Next.js SWC, …)".
+ * Falls back to "Name (…)" and finally a hard cut with "…".
+ */
+export function shortenLabel(label, width) {
+  if (label.length <= width) return label;
+  const open = label.indexOf(' (');
+  if (open > 0 && label.endsWith(')')) {
+    const base = label.slice(0, open);
+    const inner = label.slice(open + 2, -1);
+    const sep = inner.includes(' / ') ? ' / ' : ', ';
+    const parts = inner.split(sep);
+    for (let keep = parts.length - 1; keep >= 1; keep--) {
+      const candidate = `${base} (${parts.slice(0, keep).join(sep)}${sep}…)`;
+      if (candidate.length <= width) return candidate;
+    }
+    if (base.length + 4 <= width) return `${base} (…)`;
+  }
+  return `${label.slice(0, Math.max(width - 1, 1))}…`;
+}
+
+const CHECKLIST_LABEL_MAX = 52;
+
 function renderFrame(lines, prevRows) {
   const prefix = prevRows > 0 ? `\x1b[${prevRows}A\x1b[J` : '';
   const fitted = lines.map((line) => truncateLine(line, process.stdout.columns));
@@ -172,8 +197,14 @@ export function multiSelect({ message, items, initialValues = [], required = tru
     let errorMsg = '';
     const rl = openRawReader();
 
-    const labelWidth = Math.max(...options.map((i) => i.label.length), 10);
     const hintWidth = Math.max(...options.map((i) => stripVTControlCharacters(i.hint || '').length), 0);
+    // "│ › [x] " (8) + label + "  " + hint, kept one column short of the terminal edge.
+    const computeLabelWidth = () => {
+      const room = (process.stdout.columns || 80) - 1 - 8 - (hintWidth > 0 ? hintWidth + 2 : 0);
+      const longest = Math.max(...options.map((i) => i.label.length), 10);
+      return Math.max(10, Math.min(longest, CHECKLIST_LABEL_MAX, room));
+    };
+    let labelWidth = computeLabelWidth();
 
     const countSelected = () => options.filter((i) => selected.has(i.value)).length;
 
@@ -187,7 +218,7 @@ export function multiSelect({ message, items, initialValues = [], required = tru
       const active = idx === cursor;
       const box = selected.has(item.value) ? `${c.green}[x]${c.reset}` : `${c.dim}[ ]${c.reset}`;
       const ptr = active ? `${c.cyan}›${c.reset}` : ' ';
-      const name = item.label.padEnd(labelWidth);
+      const name = shortenLabel(item.label, labelWidth).padEnd(labelWidth);
       const label = active ? `${c.bold}${name}${c.reset}` : name;
       const hint = item.hint ? `  ${c.dim}${item.hint.padStart(hintWidth)}${c.reset}` : '';
       return `${c.cyan}│${c.reset} ${ptr} ${box} ${label}${hint}`;
@@ -206,6 +237,7 @@ export function multiSelect({ message, items, initialValues = [], required = tru
         return;
       }
 
+      labelWidth = computeLabelWidth();
       // Header (2) + footer (1) + error (1) + two scroll markers (2) + 1 spare row.
       const visible = Math.max(5, (process.stdout.rows || 24) - 7);
       offset = computeScrollOffset({ cursor, offset, visible, total: items.length, isHeading });
