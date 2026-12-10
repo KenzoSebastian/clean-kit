@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runCleanup } from '../src/core/cleaner.mjs';
 import { acquireLock, getStorePaths, readJsonSafe, releaseLock, writeJsonAtomic } from '../src/core/config.mjs';
-import { c, formatBytes, formatDefaultTag, formatDisplayDateTime, formatTierBadge, formatTierLabel, formatTierLegend, localDateKey } from '../src/core/format.mjs';
+import { c, formatBytes, formatDefaultTag, formatDisplayDateTime, formatTierBadge, formatTierBullet, formatTierHeading, formatTierLabel, formatTierLegend, groupByTier, localDateKey } from '../src/core/format.mjs';
 import { detectOsId, getOsLabel, getOsPaths, normalizeOsId, SUPPORTED_OS } from '../src/core/platform.mjs';
 import { scanSystem } from '../src/core/scanner.mjs';
 import { inspectRepoUpdate, isEphemeralInstallRoot, pullRepoUpdate, resolvePersistentInstallRoot } from '../src/core/updater.mjs';
@@ -103,9 +103,12 @@ ${c.bold}Opsi:${c.reset}
 
   const rules = getRulesForOs(osId);
   console.log(`\n${c.bold}Daftar ID Aturan untuk ${getOsLabel(osId)} (${rules.length} aturan, pakai di --only / --exclude):${c.reset}`);
-  for (const r of rules) {
-    console.log(`  ${c.cyan}${r.id}${c.reset} ${formatTierBadge(r.tier)}${formatDefaultTag(r)}`);
-    console.log(`    ${c.dim}${r.description}${c.reset}`);
+  for (const [tier, group] of groupByTier(rules)) {
+    console.log(`\n  ${formatTierHeading(tier, group.length)}`);
+    for (const r of group) {
+      console.log(`  ${formatTierBullet(r.tier)} ${c.cyan}${r.id}${c.reset}${formatDefaultTag(r)}`);
+      console.log(`    ${c.dim}${r.description}${c.reset}`);
+    }
   }
   console.log('');
 }
@@ -113,23 +116,29 @@ ${c.bold}Opsi:${c.reset}
 function printRuleList(osId) {
   const rules = getRulesForOs(osId);
   console.log(`\n${c.bold}Daftar Aturan clean-kit untuk ${getOsLabel(osId)} (${rules.length} aturan):${c.reset}\n`);
-  console.log(`${formatTierLegend()}\n`);
-  for (const r of rules) {
-    console.log(`  • ${c.bold}${r.id}${c.reset} — ${r.label} ${formatTierBadge(r.tier)}${formatDefaultTag(r)}`);
-    console.log(`    ${c.dim}${r.description}${c.reset}`);
-    if (r.neverTouch) console.log(`    ${c.dim}Dilindungi: ${r.neverTouch}${c.reset}`);
+  console.log(formatTierLegend());
+  for (const [tier, group] of groupByTier(rules)) {
+    console.log(`\n  ${formatTierHeading(tier, group.length)}`);
+    for (const r of group) {
+      console.log(`  ${formatTierBullet(r.tier)} ${c.bold}${r.id}${c.reset} — ${r.label}${formatDefaultTag(r)}`);
+      console.log(`    ${c.dim}${r.description}${c.reset}`);
+      if (r.neverTouch) console.log(`    ${c.dim}Dilindungi: ${r.neverTouch}${c.reset}`);
+    }
   }
   console.log('');
 }
 
 function printScanReport(scan) {
-  console.log(`\n${c.bold}Hasil Pemindaian Storage — ${getOsLabel(scan.osId)}${c.reset}\n`);
-  for (const r of scan.results) {
-    const sizeStr = r.bytes > 0 ? `${c.cyan}${formatBytes(r.bytes)}${c.reset}` : `${c.dim}0 B${c.reset}`;
-    const stateTag = r.available ? '' : ` ${c.dim}(tidak ditemukan)${c.reset}`;
-    const detail = r.detail ? ` ${c.dim}— ${r.detail}${c.reset}` : '';
-    console.log(`  • ${c.bold}${r.label}${c.reset} ${formatTierBadge(r.tier)}`);
-    console.log(`    Ukuran: ${sizeStr} (${r.files} file)${stateTag}${detail}`);
+  console.log(`\n${c.bold}Hasil Pemindaian Storage — ${getOsLabel(scan.osId)}${c.reset}`);
+  for (const [tier, group] of groupByTier(scan.results)) {
+    console.log(`\n  ${formatTierHeading(tier, group.length, 'kategori')}`);
+    for (const r of group) {
+      const sizeStr = r.bytes > 0 ? `${c.cyan}${formatBytes(r.bytes)}${c.reset}` : `${c.dim}0 B${c.reset}`;
+      const stateTag = r.available ? '' : ` ${c.dim}(tidak ditemukan)${c.reset}`;
+      const detail = r.detail ? ` ${c.dim}— ${r.detail}${c.reset}` : '';
+      console.log(`  ${formatTierBullet(r.tier)} ${c.bold}${r.label}${c.reset}`);
+      console.log(`    Ukuran: ${sizeStr} (${r.files} file)${stateTag}${detail}`);
+    }
   }
   console.log('');
   console.log(`${c.bold}Ringkasan Potensi Hemat:${c.reset}`);
@@ -253,7 +262,7 @@ async function runSetupWizard(opts, hostOsId, paths) {
     const picked = await multiSelect({
       message: 'Pilih kategori yang diizinkan untuk dibersihkan (media/login selalu dilindungi):',
       initialValues: initialSelected,
-      items: cleanableRules.map((r) => ({
+      items: groupByTier(cleanableRules).flatMap(([, group]) => group).map((r) => ({
         value: r.id,
         label: r.label,
         hint: `[${formatTierLabel(r.tier)} · ${r.available ? formatBytes(r.bytes) : 'belum ada'}]`,

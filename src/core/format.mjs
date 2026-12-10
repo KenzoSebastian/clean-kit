@@ -69,16 +69,47 @@ export function rotateLogIfNeeded(logPath, { maxBytes = 256 * 1024, keepBytes = 
  * by default; that is shown separately via `formatDefaultTag()` because a
  * tier-2 rule can still be enabled out of the box.
  *
- * Symbols are `●`/`○` (not emoji) so legacy Windows consoles render them.
+ * The symbol is `●` (not emoji) so legacy Windows consoles render it;
+ * colour (green → yellow → red) carries the risk level.
  */
 export const TIER_INFO = {
   1: { symbol: '●', name: 'Aman', color: c.green, meaning: 'cuma cache — dibuat ulang otomatis oleh aplikasinya, tidak ada yang hilang' },
   2: { symbol: '●', name: 'Ada Efek Samping', color: c.yellow, meaning: 'aman, tapi terasa: download ulang file besar, build pertama lebih lambat, atau riwayat lama hilang' },
-  3: { symbol: '○', name: 'Cuma Dilaporkan', color: c.dim, meaning: 'tidak pernah dihapus — hanya ditampilkan ukurannya, kamu yang putuskan' },
+  3: { symbol: '●', name: 'Cuma Dilaporkan', color: c.red, meaning: 'tidak pernah dihapus — hanya ditampilkan ukurannya, kamu yang putuskan' },
 };
 
 function tierInfo(tier) {
   return TIER_INFO[tier] ?? TIER_INFO[3];
+}
+
+/** Normalises unknown tier values to the safest bucket (report-only). */
+function tierKey(tier) {
+  return TIER_INFO[tier] ? tier : 3;
+}
+
+/** Coloured `●` used as the list bullet in front of each rule. */
+export function formatTierBullet(tier) {
+  const t = tierInfo(tier);
+  return `${t.color}${t.symbol}${c.reset}`;
+}
+
+/** Group heading, e.g. "● Aman (16 aturan)". */
+export function formatTierHeading(tier, count, unit = 'aturan') {
+  const t = tierInfo(tier);
+  return `${c.bold}${t.color}${t.symbol} ${t.name}${c.reset} ${c.dim}(${count} ${unit})${c.reset}`;
+}
+
+/**
+ * Orders items by risk (Aman → Ada Efek Samping → Cuma Dilaporkan) and
+ * groups them, keeping each rule's original order inside its group.
+ * @template {{ tier?: number }} T
+ * @param {T[]} items
+ * @returns {Array<[number, T[]]>} only non-empty groups
+ */
+export function groupByTier(items) {
+  return [1, 2, 3]
+    .map((tier) => [tier, items.filter((item) => tierKey(item.tier) === tier)])
+    .filter(([, list]) => list.length > 0);
 }
 
 /** Plain (uncolored) label, e.g. for prompt hints that apply their own styling. */

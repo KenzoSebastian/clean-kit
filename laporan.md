@@ -1,7 +1,7 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-10 20:28 WIB`
+> **Terakhir Diperbarui:** `2026-12-10 20:36 WIB`
 
 ## Ringkasan Kondisi Repositori
 CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki aturan `ai:t3code-runtime` untuk log & cache Electron T3 Code (lulus 15/15 automated tests), dan telah disetujui.
@@ -11,7 +11,7 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 ### Checkpoint 10 — Label Risiko Bahasa Awam (`2026-12-10 20:28 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:28 WIB`)*
 - **Agent:** `Claude Code`
-- **Ringkasan:** Badge "Tier 1/2/3" diganti `[● Aman]` / `[● Ada Efek Samping]` / `[○ Cuma Dilaporkan]` + tag terpisah `[aktif default]` / `[nyalakan manual]` / `[khusus --only]`, legenda di `--help`, `--list-rules`, `--scan`, dan README. Nilai `tier` di kode/config tetap.
+- **Ringkasan:** Badge "Tier 1/2/3" diganti `[● Aman]` / `[● Ada Efek Samping]` / `[○ Cuma Dilaporkan]` + tag terpisah `[aktif default]` / `[nyalakan manual]` / `[khusus --only]`, legenda di `--help`, `--list-rules`, `--scan`, dan README; daftar dikelompokkan berurutan per risiko dengan bullet `●` hijau/kuning/merah. Nilai `tier` di kode/config tetap.
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 15/15 (**PASS**), preview CLI (**PASS**); wizard `--setup` **NOT RUN** (manual).
 - **Changelog:** [2026-12-10_plain_language_risk_labels.md](./.changelog/2026-12-10_plain_language_risk_labels.md)
 

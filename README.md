@@ -14,11 +14,11 @@ Dirancang dengan prinsip **Safety-First**: seluruh aturan bersifat *allowlist* t
 
   | Label | Artinya | Contoh |
   | :--- | :--- | :--- |
-  | **● Aman** | Cuma cache — dibuat ulang otomatis oleh aplikasinya, tidak ada yang hilang. | Cache `npm`/`bun`/`pnpm`/`Homebrew`/`pip`/`cargo`, cache disk browser, log & cache AI agents/IDE, cache WhatsApp/Discord/Slack/Spotify. |
-  | **● Ada Efek Samping** | Aman, tapi terasa: download ulang file besar, build pertama lebih lambat, atau riwayat lama hilang. | Model AI lokal Chrome (`OptGuideOnDeviceModel`), Xcode `DerivedData`/Gradle, Trash `> 30 hari`, checkpoint & riwayat sesi AI lama. |
-  | **○ Cuma Dilaporkan** | Tidak pernah dihapus — hanya ditampilkan ukurannya, kamu yang putuskan. | Folder build proyek (`node_modules`, `.next`, `dist`, `.astro`, `target` `>= 50 MB`). |
+  | 🟢 **Aman** | Cuma cache — dibuat ulang otomatis oleh aplikasinya, tidak ada yang hilang. | Cache `npm`/`bun`/`pnpm`/`Homebrew`/`pip`/`cargo`, cache disk browser, log & cache AI agents/IDE, cache WhatsApp/Discord/Slack/Spotify. |
+  | 🟡 **Ada Efek Samping** | Aman, tapi terasa: download ulang file besar, build pertama lebih lambat, atau riwayat lama hilang. | Model AI lokal Chrome (`OptGuideOnDeviceModel`), Xcode `DerivedData`/Gradle, Trash `> 30 hari`, checkpoint & riwayat sesi AI lama. |
+  | 🔴 **Cuma Dilaporkan** | Tidak pernah dihapus — hanya ditampilkan ukurannya, kamu yang putuskan. | Folder build proyek (`node_modules`, `.next`, `dist`, `.astro`, `target` `>= 50 MB`). |
 
-  Label risiko **terpisah** dari status aktif: tiap aturan juga ditandai `[aktif default]` (langsung ikut dibersihkan setelah setup), `[nyalakan manual]` (centang dulu di `--setup`), atau `[khusus --only]` (hanya jalan lewat `--only=<id>`). Daftar lengkap per OS: `clean-kit --list-rules`. *(Untuk kontributor: di kode, label ini adalah field `tier: 1 | 2 | 3`.)*
+  Di terminal, ketiganya tampil sebagai `●` berwarna hijau / kuning / merah dan daftar aturan dikelompokkan berurutan dari yang paling aman. Label risiko **terpisah** dari status aktif: tiap aturan juga ditandai `[aktif default]` (langsung ikut dibersihkan setelah setup), `[nyalakan manual]` (centang dulu di `--setup`), atau `[khusus --only]` (hanya jalan lewat `--only=<id>`). Daftar lengkap per OS: `clean-kit --list-rules`. *(Untuk kontributor: di kode, label ini adalah field `tier: 1 | 2 | 3`.)*
 - **Jadwal Jam 00:00 + Catch-Up Bangun/Nyala Pagi:**
   - **macOS:** `LaunchAgent` (`StartCalendarInterval` 00:00 + `RunAtLoad` + `StartInterval` 30 menit).
   - **Linux / WSL:** `systemd --user` timer (`OnCalendar=00:00` + `Persistent=true`).

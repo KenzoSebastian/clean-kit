@@ -10,6 +10,12 @@
 - **`[MODIFIED]` `src/rules/messaging.mjs`, `src/rules/ai-ecosystem.mjs`, `src/rules/ai-agents.mjs`:** Menghapus awalan "Opt-in" dari deskripsi aturan (kini diwakili tag `[nyalakan manual]` / `[khusus --only]`).
 - **`[MODIFIED]` `README.md`:** Seksi "3 Tier Keamanan" diganti tabel "3 Label Risiko" + penjelasan status aktif; contoh `--scan` tanpa istilah Tier.
 
+## Revisi `2026-12-10 20:36 WIB` (permintaan pemilik)
+- **`[MODIFIED]` `src/core/format.mjs`:** `Cuma Dilaporkan` kini `●` merah (hijau → kuning → merah); helper baru `formatTierBullet()`, `formatTierHeading()`, `groupByTier()`.
+- **`[MODIFIED]` `bin/cli.mjs`:** `--help`, `--list-rules`, dan `--scan` dikelompokkan berurutan Aman → Ada Efek Samping → Cuma Dilaporkan, dengan judul grup + baris kosong antar grup dan bullet `●` berwarna sesuai risiko; daftar pilihan `--setup` ikut diurutkan.
+- **`[MODIFIED]` `README.md`:** Tabel label memakai 🟢/🟡/🔴 + penjelasan pengelompokan di terminal.
+- Verifikasi revisi: `npm run check` **PASS**, `npm test` 15/15 **PASS**, preview `--list-rules`/`--scan` **PASS** (grup 16 / 7 / 1).
+
 ## Alasan
 Label lama mencampur dua konsep: tingkat risiko dan status aktif default. Akibatnya `browser:chrome-sw-and-crx` & `browser:chrome-ai-model` berlabel "Tier 2 · Opt-in" padahal aktif sejak setup. Kini label hanya menjelaskan akibat penghapusan, status default ditampilkan terpisah. Nilai `tier: 1|2|3` di kode & config tidak berubah (kompatibel penuh).
 
