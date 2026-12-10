@@ -157,8 +157,9 @@ test('Tier 3 project artifacts are never auto-deleted even if requested', () => 
     assert.equal(fs.existsSync(nmFile), true);
 
     const scan = scanSystem({ paths, osId: 'linux', tiers: [3] });
-    assert.equal(scan.results.length, 1);
-    assert.equal(scan.results[0].tier, 3);
+    assert.ok(scan.results.length >= 1);
+    assert.ok(scan.results.every((r) => r.tier === 3), 'tier filter returns report-only rules only');
+    assert.ok(scan.results.some((r) => r.id === 'report:project-build-artifacts'));
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
@@ -792,6 +793,29 @@ test('ai:old-cli-releases keeps the launcher target and newest release, removes 
     assert.equal(fs.existsSync(cNewest), true, 'newest kept');
     assert.equal(fs.existsSync(path.dirname(xOld)), false, 'old Codex release removed');
     assert.equal(fs.existsSync(xCurrent), true, 'Codex current kept');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('report:ai-models-and-sdks only reports local AI models & SDK downloads and never deletes them, even with --force', () => {
+  const home = makeTempHome();
+  try {
+    const paths = getOsPaths('macos', process.env, home);
+    const model = path.join(home, '.ollama', 'models', 'blobs', 'sha256-abc');
+    const hf = path.join(home, '.cache', 'huggingface', 'hub', 'models--x', 'model.safetensors');
+    const avd = path.join(home, '.android', 'avd', 'Pixel.avd', 'userdata.img');
+    touchFile(model, 'm'.repeat(4096), 90 * DAY_MS);
+    touchFile(hf, 'h'.repeat(2048), 90 * DAY_MS);
+    touchFile(avd, 'a'.repeat(1024), 90 * DAY_MS);
+
+    const scan = scanSystem({ paths, osId: 'macos', tiers: [3], onlyRuleIds: ['report:ai-models-and-sdks'] });
+    assert.equal(scan.results.length, 1);
+    assert.equal(scan.results[0].bytes, 4096 + 2048 + 1024);
+    assert.match(scan.results[0].detail, /^Ollama/);
+
+    runCleanup({ paths, osId: 'macos', enabledRuleIds: ['report:ai-models-and-sdks'], force: true });
+    for (const f of [model, hf, avd]) assert.equal(fs.existsSync(f), true, `report-only: ${f}`);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
