@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-10 20:41 WIB`
+> **Terakhir Diperbarui:** `2026-12-10 20:55 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki aturan `ai:t3code-runtime` untuk log & cache Electron T3 Code (lulus 17/17 automated tests), dan telah disetujui.
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki aturan `ai:t3code-runtime` untuk log & cache Electron T3 Code (lulus 22/22 automated tests), dan telah disetujui.
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 13 — Aturan Tambahan: Tool Dev, AI Agent Baru, Versi Lama CLI, Laporan Model/SDK (`2026-12-10 20:55 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:55 WIB`)*
+- **Agent:** `Claude Code`
+- **Ringkasan:** 3 aturan baru (`dev:tool-download-caches`, `ai:old-cli-releases`, `report:ai-models-and-sdks`) + perluasan `ai:cli-agents-cache` (Hermes/Factory/Qwen/goose), `ai:agents-old-checkpoints` (Gemini CLI/Qwen/Hermes/Factory), & `app:desktop-apps-cache` (Zoom). Total aturan: macOS 27 · Linux 26 · Windows 25. Crush ditunda (jalur belum pasti).
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 22/22 (**PASS**), `--scan` lokal (**PASS**); Linux/Windows nyata **NOT RUN**.
+- **Changelog:** [2026-12-10_more_agents_and_dev_tool_rules.md](./.changelog/2026-12-10_more_agents_and_dev_tool_rules.md)
 
 ### Checkpoint 12 — Perbaikan Tampilan Centang `--setup` (`2026-12-10 20:41 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:41 WIB`)*
@@ -36,17 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** Perubahan dokumentasi saja — check/test **NOT RUN**.
 - **Changelog:** [2026-12-10_personal_repo_agent_instructions.md](./.changelog/2026-12-10_personal_repo_agent_instructions.md)
 
-### Checkpoint 8 — Aturan Pembersihan T3 Code `ai:t3code-runtime` (`2026-12-10 09:15 WIB`)
-- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 09:19 WIB`)*
-- **Agent:** `Claude Code`
-- **Ringkasan:** Menambahkan aturan Tier 1 `ai:t3code-runtime` di `ai-ecosystem.mjs`: log `~/.t3/userdata/logs` > 7 hari (rotasi `*.ndjson.N` juga saat `--force`, log aktif tidak pernah di-wipe paksa) & cache Electron `t3code-v2` > 3 hari; state thread, secrets, & login tidak tersentuh. Test #15.
-- **Verifikasi:** `npm run check` (**PASS**), `npm test` 15/15 (**PASS**), `clean-kit --scan` dry-run (**PASS**, `--force` 67.7 MB).
-- **Changelog:** [2026-12-10_t3code_runtime_rule.md](./.changelog/2026-12-10_t3code_runtime_rule.md)
-
 ## Arsip Checkpoint Lama
 
 | Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
 | :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 8 | `2026-12-10 09:15` | Aturan pembersihan T3 Code `ai:t3code-runtime` | `COMPLETED ✅` | [2026-12-10_t3code_runtime_rule.md](./.changelog/2026-12-10_t3code_runtime_rule.md) |
 | Checkpoint 7 | `2026-12-09 22:28` | Daftar ID & deskripsi aturan di `--help` | `COMPLETED ✅` | [2026-12-09_help_list_rule_ids.md](./.changelog/2026-12-09_help_list_rule_ids.md) |
 | Checkpoint 6 | `2026-12-09 22:24` | Proteksi `explicitOnly` untuk `ai:old-conversations` | `COMPLETED ✅` | [2026-12-09_disable_default_old_conversations.md](./.changelog/2026-12-09_disable_default_old_conversations.md) |
 | Checkpoint 5 | `2026-12-09 13:20` | Pembersihan `.system_generated` & `.db.bak` + modul `ai-ecosystem.mjs` (3 aturan multi-AI) | `COMPLETED ✅` | [2026-12-09_bersih_system_generated_dan_bak.md](./.changelog/2026-12-09_bersih_system_generated_dan_bak.md) |
