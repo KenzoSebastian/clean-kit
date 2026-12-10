@@ -5,7 +5,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runCleanup } from '../src/core/cleaner.mjs';
 import { acquireLock, getStorePaths, readJsonSafe, releaseLock, writeJsonAtomic } from '../src/core/config.mjs';
-import { c, formatBytes, formatDefaultTag, formatDisplayDateTime, formatTierBadge, formatTierBullet, formatTierHeading, formatTierLabel, formatTierLegend, groupByTier, localDateKey } from '../src/core/format.mjs';
+import { c, formatBytes, formatDefaultStatus, formatDisplayDateTime, formatTierBadge, formatTierBullet, formatTierHeading, formatTierLabel, formatTierLegend, groupByTier, localDateKey } from '../src/core/format.mjs';
+import { renderTable } from '../src/core/table.mjs';
 import { detectOsId, getOsLabel, getOsPaths, normalizeOsId, SUPPORTED_OS } from '../src/core/platform.mjs';
 import { scanSystem } from '../src/core/scanner.mjs';
 import { inspectRepoUpdate, isEphemeralInstallRoot, pullRepoUpdate, resolvePersistentInstallRoot } from '../src/core/updater.mjs';
@@ -103,49 +104,73 @@ ${c.bold}Opsi:${c.reset}
 
   const rules = getRulesForOs(osId);
   console.log(`\n${c.bold}Daftar ID Aturan untuk ${getOsLabel(osId)} (${rules.length} aturan, pakai di --only / --exclude):${c.reset}`);
-  for (const [tier, group] of groupByTier(rules)) {
-    console.log(`\n  ${formatTierHeading(tier, group.length)}`);
-    for (const r of group) {
-      console.log(`  ${formatTierBullet(r.tier)} ${c.cyan}${r.id}${c.reset}${formatDefaultTag(r)}`);
-      console.log(`    ${c.dim}${r.description}${c.reset}`);
-    }
-  }
+  console.log(renderTable({
+    columns: [{ header: 'ID Aturan' }, { header: 'Default' }, { header: 'Nama', wrap: true }],
+    rows: groupByTier(rules).flatMap(([tier, group]) => [
+      { section: formatTierHeading(tier, group.length) },
+      ...group.map((r) => ({ cells: [`${formatTierBullet(r.tier)} ${c.cyan}${r.id}${c.reset}`, formatDefaultStatus(r), [{ text: r.label }]] })),
+    ]),
+  }));
   console.log('');
 }
 
 function printRuleList(osId) {
   const rules = getRulesForOs(osId);
   console.log(`\n${c.bold}Daftar Aturan clean-kit untuk ${getOsLabel(osId)} (${rules.length} aturan):${c.reset}\n`);
-  console.log(formatTierLegend());
-  for (const [tier, group] of groupByTier(rules)) {
-    console.log(`\n  ${formatTierHeading(tier, group.length)}`);
-    for (const r of group) {
-      console.log(`  ${formatTierBullet(r.tier)} ${c.bold}${r.id}${c.reset} — ${r.label}${formatDefaultTag(r)}`);
-      console.log(`    ${c.dim}${r.description}${c.reset}`);
-      if (r.neverTouch) console.log(`    ${c.dim}Dilindungi: ${r.neverTouch}${c.reset}`);
-    }
-  }
+  console.log(`${formatTierLegend()}\n`);
+  const dim = (str) => `${c.dim}${str}${c.reset}`;
+  const bold = (str) => `${c.bold}${str}${c.reset}`;
+  console.log(renderTable({
+    rowSeparators: true,
+    columns: [{ header: 'ID Aturan' }, { header: 'Default' }, { header: 'Nama & Keterangan', wrap: true }],
+    rows: groupByTier(rules).flatMap(([tier, group]) => [
+      { section: formatTierHeading(tier, group.length) },
+      ...group.map((r) => ({
+        cells: [
+          `${formatTierBullet(r.tier)} ${r.id}`,
+          formatDefaultStatus(r),
+          [
+            { text: r.label, style: bold },
+            { text: r.description, style: dim },
+            r.neverTouch ? { text: `Dilindungi: ${r.neverTouch}`, style: dim } : null,
+          ],
+        ],
+      })),
+    ]),
+  }));
   console.log('');
 }
 
 function printScanReport(scan) {
   console.log(`\n${c.bold}Hasil Pemindaian Storage — ${getOsLabel(scan.osId)}${c.reset}`);
-  for (const [tier, group] of groupByTier(scan.results)) {
-    console.log(`\n  ${formatTierHeading(tier, group.length, 'kategori')}`);
-    for (const r of group) {
-      const sizeStr = r.bytes > 0 ? `${c.cyan}${formatBytes(r.bytes)}${c.reset}` : `${c.dim}0 B${c.reset}`;
-      const stateTag = r.available ? '' : ` ${c.dim}(tidak ditemukan)${c.reset}`;
-      const detail = r.detail ? ` ${c.dim}— ${r.detail}${c.reset}` : '';
-      console.log(`  ${formatTierBullet(r.tier)} ${c.bold}${r.label}${c.reset}`);
-      console.log(`    Ukuran: ${sizeStr} (${r.files} file)${stateTag}${detail}`);
-    }
-  }
-  console.log('');
-  console.log(`${c.bold}Ringkasan Potensi Hemat:${c.reset}`);
-  console.log(`  ${formatTierBadge(1)}             : ${c.green}${formatBytes(scan.summary.tier1Bytes)}${c.reset}`);
-  console.log(`  ${formatTierBadge(2)} : ${c.yellow}${formatBytes(scan.summary.tier2Bytes)}${c.reset}`);
-  console.log(`  ${formatTierBadge(3)}  : ${c.dim}${formatBytes(scan.summary.tier3ReportBytes)} (tidak pernah dihapus otomatis)${c.reset}\n`);
-  console.log(`${formatTierLegend()}\n`);
+  const dim = (str) => `${c.dim}${str}${c.reset}`;
+  console.log(renderTable({
+    rowSeparators: true,
+    columns: [{ header: 'Kategori', wrap: true }, { header: 'Ukuran', align: 'right' }, { header: 'File', align: 'right' }],
+    rows: groupByTier(scan.results).flatMap(([tier, group]) => [
+      { section: formatTierHeading(tier, group.length, 'kategori') },
+      ...group.map((r) => ({
+        cells: [
+          [
+            { text: r.label },
+            { text: [r.available ? '' : 'tidak ditemukan', r.detail || ''].filter(Boolean).join(' — '), style: dim },
+          ],
+          r.bytes > 0 ? `${c.cyan}${formatBytes(r.bytes)}${c.reset}` : dim('0 B'),
+          String(r.files ?? 0),
+        ],
+      })),
+    ]),
+  }));
+  console.log(`\n${c.bold}Ringkasan Potensi Hemat:${c.reset}`);
+  console.log(renderTable({
+    columns: [{ header: 'Level' }, { header: 'Total', align: 'right' }, { header: 'Keterangan', wrap: true }],
+    rows: [
+      { cells: [formatTierBadge(1), formatBytes(scan.summary.tier1Bytes), [{ text: 'dibersihkan sesuai aturan aktif', style: dim }]] },
+      { cells: [formatTierBadge(2), formatBytes(scan.summary.tier2Bytes), [{ text: 'dibersihkan hanya jika aturannya aktif', style: dim }]] },
+      { cells: [formatTierBadge(3), formatBytes(scan.summary.tier3ReportBytes), [{ text: 'tidak pernah dihapus otomatis', style: dim }]] },
+    ],
+  }));
+  console.log(`\n${formatTierLegend()}\n`);
 }
 
 function printCleanSummary(res) {

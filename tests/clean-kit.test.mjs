@@ -584,3 +584,25 @@ test('ai:t3code-runtime prunes old ~/.t3 logs & Electron caches, sweeps rotated 
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('renderTable keeps every line the same visible width, wraps long text inside its cell, and ignores ANSI colours when measuring', async () => {
+  const { renderTable, visibleLength } = await import('../src/core/table.mjs');
+  const longText = 'kata '.repeat(60).trim();
+  const out = renderTable({
+    maxWidth: 60,
+    rowSeparators: true,
+    columns: [{ header: 'ID' }, { header: 'Ukuran', align: 'right' }, { header: 'Keterangan', wrap: true }],
+    rows: [
+      { section: '\x1b[32m● Aman (2 aturan)\x1b[0m' },
+      { cells: ['\x1b[32m●\x1b[0m a:b', '1.0 MB', [{ text: longText }, { text: 'Dilindungi: /very/long/path/'.repeat(4), style: (s) => `\x1b[2m${s}\x1b[0m` }]] },
+      { cells: ['c:d', '0 B', [{ text: 'pendek' }]] },
+    ],
+  });
+  const lines = out.split('\n');
+  const widths = new Set(lines.map((l) => [...l.replace(/\x1b\[[0-9;]*m/g, '')].length));
+  assert.equal(widths.size, 1, `all table lines must share one width, got ${[...widths].join(', ')}`);
+  assert.ok([...widths][0] <= 60, 'table must fit maxWidth');
+  assert.ok(lines.length > 8, 'long text must wrap onto several lines');
+  assert.ok(out.includes('│ ● Aman (2 aturan)'.replace('● Aman', '\x1b[32m● Aman')), 'section row spans the table');
+  assert.equal(visibleLength('\x1b[31mabc\x1b[0m'), 3);
+});

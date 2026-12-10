@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { renderTable } from './table.mjs';
 
 export const c = {
   reset: '\x1b[0m',
@@ -66,7 +67,7 @@ export function rotateLogIfNeeded(logPath, { maxBytes = 256 * 1024, keepBytes = 
  * WHY: `tier` (1/2/3) stays the internal contract used by rules, the scanner,
  * the cleaner and saved configs — only the words shown to people change.
  * A tier describes the *consequence* of deleting, never whether a rule is on
- * by default; that is shown separately via `formatDefaultTag()` because a
+ * by default; that is shown separately via `formatDefaultStatus()` because a
  * tier-2 rule can still be enabled out of the box.
  *
  * The symbol is `●` (not emoji) so legacy Windows consoles render it;
@@ -123,19 +124,28 @@ export function formatTierBadge(tier) {
   return `${t.color}[${t.symbol} ${t.name}]${c.reset}`;
 }
 
-/** Whether a deletable rule is switched on in a fresh setup. Report-only rules get no tag. */
-export function formatDefaultTag(rule) {
-  if (rule.tier >= 3) return '';
-  if (rule.explicitOnly) return ` ${c.yellow}[khusus --only]${c.reset}`;
-  return rule.defaultEnabled ? ` ${c.dim}[aktif default]${c.reset}` : ` ${c.dim}[nyalakan manual]${c.reset}`;
+/**
+ * Short default-status label for the "Default" table column.
+ * Kept separate from the risk level: a risky (tier 2) rule may still be on by default.
+ */
+export function formatDefaultStatus(rule) {
+  if (rule.tier >= 3) return `${c.dim}—${c.reset}`;
+  if (rule.explicitOnly) return `${c.yellow}--only${c.reset}`;
+  return rule.defaultEnabled ? 'aktif' : `${c.dim}manual${c.reset}`;
 }
 
-/** Short legend explaining the three levels, printed by --help, --list-rules and --scan. */
+/** Legend table explaining risk labels and default statuses (--help, --list-rules, --scan). */
 export function formatTierLegend() {
-  const lines = [`${c.bold}Arti label risiko:${c.reset}`];
-  for (const tier of [1, 2, 3]) {
-    lines.push(`  ${formatTierBadge(tier)} ${c.dim}${tierInfo(tier).meaning}${c.reset}`);
-  }
-  lines.push(`  ${c.dim}[aktif default] langsung ikut dibersihkan setelah setup · [nyalakan manual] centang dulu di --setup · [khusus --only] hanya jalan lewat --only=<id>${c.reset}`);
-  return lines.join('\n');
+  const dim = (str) => `${c.dim}${str}${c.reset}`;
+  return renderTable({
+    columns: [{ header: 'Label' }, { header: 'Artinya', wrap: true }],
+    rows: [
+      { section: `${c.bold}Level risiko${c.reset} ${c.dim}— apa akibatnya kalau dihapus${c.reset}` },
+      ...[1, 2, 3].map((tier) => ({ cells: [formatTierBadge(tier), [{ text: tierInfo(tier).meaning, style: dim }]] })),
+      { section: `${c.bold}Kolom Default${c.reset} ${c.dim}— ikut dibersihkan atau tidak${c.reset}` },
+      { cells: ['aktif', [{ text: 'langsung ikut dibersihkan setelah setup', style: dim }]] },
+      { cells: [`${c.dim}manual${c.reset}`, [{ text: 'tidak ikut sampai kamu centang di clean-kit --setup', style: dim }]] },
+      { cells: [`${c.yellow}--only${c.reset}`, [{ text: 'hanya jalan kalau dipanggil langsung: clean-kit --only=<id> --clean', style: dim }]] },
+    ],
+  });
 }
