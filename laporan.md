@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-10 09:15 WIB`
+> **Terakhir Diperbarui:** `2026-12-10 20:19 WIB`
 
 ## Ringkasan Kondisi Repositori
 CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki aturan `ai:t3code-runtime` untuk log & cache Electron T3 Code (lulus 15/15 automated tests), dan telah disetujui.
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 9 — Instruksi Agent Repositori Pribadi (`2026-12-10 20:19 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:19 WIB`)*
+- **Agent:** `Claude Code`
+- **Ringkasan:** Menambahkan `AGENTS.md` (repo pribadi: kerja langsung di `main`, commit + push tiap perubahan terverifikasi) dan `CLAUDE.md` (`@AGENTS.md`) agar semua AI agent mengikuti alur yang sama.
+- **Verifikasi:** Perubahan dokumentasi saja — check/test **NOT RUN**.
+- **Changelog:** [2026-12-10_personal_repo_agent_instructions.md](./.changelog/2026-12-10_personal_repo_agent_instructions.md)
 
 ### Checkpoint 8 — Aturan Pembersihan T3 Code `ai:t3code-runtime` (`2026-12-10 09:15 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 09:19 WIB`)*
@@ -36,17 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 14/14 (**PASS**), `ZERO_LEAKAGE_OK` (**PASS**).
 - **Changelog:** [2026-12-09_bersih_system_generated_dan_bak.md](./.changelog/2026-12-09_bersih_system_generated_dan_bak.md)
 
-### Checkpoint 4 — Perbaikan 8 Edge Cases & Fitur Baru (`2026-12-08 17:08 WIB`)
-- **Status:** `COMPLETED ✅` *(Approved: `2026-12-08 17:09 WIB`)*
-- **Agent:** `Antigravity`
-- **Ringkasan:** Perbaikan sinkronisasi state/log (`cleaner.mjs`, `--uninstall`, `--setup`), lock & retry `auto-pull`, re-exec `_npx`, lookup `nvm` Linux, perluasan browser Windows/Brave/Edge, kedalaman scan Tier 3 (4 level), 5 kategori cache baru + `--logs`/`--only`/`--exclude`.
-- **Verifikasi:** `npm run check` (**PASS**), `npm test` 11/11 (**PASS**), `clean-kit --list-rules`/`--status`/`--logs` (**PASS**).
-- **Changelog:** [2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md](./.changelog/2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md)
-
 ## Arsip Checkpoint Lama
 
 | Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
 | :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 4 | `2026-12-08 17:08` | Perbaikan 8 edge cases, lock auto-pull, 5 kategori cache baru + `--logs`/`--only`/`--exclude` | `COMPLETED ✅` | [2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md](./.changelog/2026-12-08_perbaikan_edge_cases_dan_aturan_baru.md) |
 | Checkpoint 3 | `2026-12-08 16:23` | Menu aksi terpasang & flag `--setup`/`--reconfigure` | `COMPLETED ✅` | [2026-12-08_menu_aksi_dan_setup_flag.md](./.changelog/2026-12-08_menu_aksi_dan_setup_flag.md) |
 | Checkpoint 2 | `2026-12-08 16:18` | Auto-pull malam hari & flag `--fetch`/`--pull` + `updater.mjs` | `COMPLETED ✅` | [2026-12-08_auto_pull_dan_cek_update.md](./.changelog/2026-12-08_auto_pull_dan_cek_update.md) |
 | Checkpoint 1 | `2026-12-08 15:35` | Inisialisasi `clean-kit` modular lintas OS + 6 safety tests | `COMPLETED ✅` | [2026-12-08_inisialisasi_clean_kit_modular.md](./.changelog/2026-12-08_inisialisasi_clean_kit_modular.md) |
