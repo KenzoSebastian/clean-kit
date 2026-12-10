@@ -11,7 +11,7 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 ### Checkpoint 9 — Instruksi Agent Repositori Pribadi (`2026-12-10 20:19 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:19 WIB`)*
 - **Agent:** `Claude Code`
-- **Ringkasan:** Menambahkan `AGENTS.md` (repo pribadi: kerja langsung di `main`, commit + push tiap perubahan terverifikasi) dan `CLAUDE.md` (`@AGENTS.md`) agar semua AI agent mengikuti alur yang sama.
+- **Ringkasan:** Menambahkan `AGENTS.md` (repo pribadi: kerja langsung di `main`, commit + push tiap perubahan terverifikasi) `CLAUDE.md` (`@AGENTS.md`), dan `GEMINI.md` (`@./AGENTS.md`) agar semua AI agent mengikuti alur yang sama.
 - **Verifikasi:** Perubahan dokumentasi saja — check/test **NOT RUN**.
 - **Changelog:** [2026-12-10_personal_repo_agent_instructions.md](./.changelog/2026-12-10_personal_repo_agent_instructions.md)
 
