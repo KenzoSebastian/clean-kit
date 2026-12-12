@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-12 21:32 WIB`
+> **Terakhir Diperbarui:** `2026-12-12 21:38 WIB`
 
 ## Ringkasan Kondisi Repositori
-CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki 27 aturan di macOS (26 Linux, 25 Windows) mencakup cache dev & tool unduhan, browser, AI agents (Claude Code, Codex, Antigravity, Hermes, Gemini CLI, Qwen, Factory, goose, T3 Code, IDE AI), aplikasi chat/desktop, versi lama CLI, serta laporan model AI lokal & SDK besar; tampilan CLI berbasis tabel dengan label risiko bahasa awam (lulus 33/33 automated tests).
+CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki 27 aturan di macOS (26 Linux, 25 Windows) mencakup cache dev & tool unduhan, browser, AI agents (Claude Code, Codex, Antigravity, Hermes, Gemini CLI, Qwen, Factory, goose, T3 Code, IDE AI), aplikasi chat/desktop, versi lama CLI, serta laporan model AI lokal & SDK besar; tampilan CLI berbasis tabel dengan label risiko bahasa awam (lulus 34/34 automated tests).
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 17 — Pengamanan Jadwal Otomatis Linux / WSL (`2026-12-12 21:38 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-12 21:38 WIB`)*
+- **Agent:** `Claude Code`
+- **Ringkasan:** `ExecStart` systemd kini meng-escape `$`/`%`/kutip sesuai aturan systemd; bila `systemctl --user` gagal (WSL tanpa systemd/headless) CLI menampilkan `!` "tertulis, belum aktif" + perintah aktivasi, bukan ✓ palsu.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 34/34 (**PASS**), mutation check (**PASS**); systemd Linux asli **NOT RUN**.
+- **Changelog:** [2026-12-12_linux_schedule_hardening.md](./.changelog/2026-12-12_linux_schedule_hardening.md)
 
 ### Checkpoint 16 — Fix Jadwal Otomatis Windows (`2026-12-12 21:32 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-12 21:32 WIB`)*
@@ -36,17 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 22/22 (**PASS**), `--scan` lokal (**PASS**); Linux/Windows nyata **NOT RUN**.
 - **Changelog:** [2026-12-10_more_agents_and_dev_tool_rules.md](./.changelog/2026-12-10_more_agents_and_dev_tool_rules.md)
 
-### Checkpoint 12 — Perbaikan Tampilan Centang `--setup` (`2026-12-10 20:41 WIB`)
-- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:41 WIB`)*
-- **Agent:** `Claude Code`
-- **Ringkasan:** `multiSelect` kini scroll setinggi terminal, memotong baris ke lebar terminal, memakai `[x]`/`[ ]` 1-kolom, dan mengelompokkan kategori per level risiko dengan ukuran rata kanan — redraw tidak lagi menumpuk; label panjang dipendekkan dengan `…` (maks 52 karakter) agar ukuran selalu terlihat. Test #17 & #23.
-- **Verifikasi:** `npm run check` (**PASS**), `npm test` 17/17 (**PASS**), simulasi pseudo-terminal (**PASS**); wizard asli **NOT RUN** (manual).
-- **Changelog:** [2026-12-10_setup_checklist_scroll_fix.md](./.changelog/2026-12-10_setup_checklist_scroll_fix.md)
-
 ## Arsip Checkpoint Lama
 
 | Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
 | :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 12 | `2026-12-10 20:41` | Perbaikan tampilan centang `--setup` (scroll, label pendek) | `COMPLETED ✅` | [2026-12-10_setup_checklist_scroll_fix.md](./.changelog/2026-12-10_setup_checklist_scroll_fix.md) |
 | Checkpoint 11 | `2026-12-10 20:38` | Tampilan tabel di terminal (`src/core/table.mjs`) | `COMPLETED ✅` | [2026-12-10_terminal_table_output.md](./.changelog/2026-12-10_terminal_table_output.md) |
 | Checkpoint 10 | `2026-12-10 20:28` | Label risiko bahasa awam (ganti "Tier") | `COMPLETED ✅` | [2026-12-10_plain_language_risk_labels.md](./.changelog/2026-12-10_plain_language_risk_labels.md) |
 | Checkpoint 9 | `2026-12-10 20:19` | Instruksi agent repo pribadi (`AGENTS.md`/`CLAUDE.md`/`GEMINI.md`) | `COMPLETED ✅` | [2026-12-10_personal_repo_agent_instructions.md](./.changelog/2026-12-10_personal_repo_agent_instructions.md) |

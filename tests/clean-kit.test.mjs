@@ -12,7 +12,7 @@ import { assertSafeDeleteTarget, clearDirectorySafe, DAY_MS, pruneStaleSubfolder
 import { getOsPaths } from '../src/core/platform.mjs';
 import { scanSystem } from '../src/core/scanner.mjs';
 import { inspectRepoUpdate, pullRepoUpdate } from '../src/core/updater.mjs';
-import { buildSystemdUnits } from '../src/scheduler/linux.mjs';
+import { buildSystemdUnits, installLinuxSchedule, LINUX_ENABLE_COMMAND } from '../src/scheduler/linux.mjs';
 import { buildLaunchAgentPlist } from '../src/scheduler/macos.mjs';
 import { buildWindowsTaskXml, currentWindowsUserId } from '../src/scheduler/windows.mjs';
 import { getRulesForOs } from '../src/rules/index.mjs';
@@ -20,6 +20,24 @@ import { ensureMacosGhCredentialHelper } from '../src/ui/global-bin.mjs';
 
 // import.meta.dirname only exists on Node >= 20.11; package.json supports Node >= 18.
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Split an `ExecStart=` value the way systemd does (systemd.syntax / systemd.service):
+ * whitespace separates words, single/double quotes group them with C-style
+ * escapes, then `%%` becomes `%` and `$$` becomes `$`. A model of systemd's rules,
+ * so the unit can be checked on machines without systemd.
+ */
+function parseSystemdExecStart(line) {
+  const words = [];
+  const re = /'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|(\S+)/g;
+  for (const m of line.matchAll(re)) {
+    const raw = m[1] ?? m[2] ?? m[3];
+    const quoted = m[1] !== undefined || m[2] !== undefined;
+    const unescaped = quoted ? raw.replace(/\\(.)/g, '$1') : raw;
+    words.push(unescaped.replaceAll('%%', '%').replaceAll('$$', '$'));
+  }
+  return words;
+}
 
 function makeTempHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'clean-kit-test-'));
@@ -187,6 +205,48 @@ test('Cross-OS scheduler builders include midnight + wake/boot catch-up directiv
   assert.match(xml, /<LogonTrigger>\s*<Enabled>true<\/Enabled>\s*<UserId>PC\\ken<\/UserId>/);
   assert.match(xml, /<Principal id="Author">\s*<UserId>PC\\ken<\/UserId>\s*<LogonType>InteractiveToken<\/LogonType>/);
   assert.equal(currentWindowsUserId({ USERNAME: 'ken', USERDOMAIN: 'PC' }), 'PC\\ken');
+});
+
+test('Linux schedule install reports active, or written-but-pending when systemctl fails (WSL/headless)', () => {
+  const home = makeTempHome();
+  const binDir = path.join(home, 'fakebin');
+  const logFile = path.join(home, 'systemctl.log');
+  const oldPath = process.env.PATH;
+  const writeSystemctl = (exitCode, stderr = '') => {
+    fs.mkdirSync(binDir, { recursive: true });
+    const stub = path.join(binDir, 'systemctl');
+    fs.writeFileSync(stub, `#!/bin/sh\necho "$*" >> "${logFile}"\n[ "$2" = "enable" ] && { printf '%s' "${stderr}" >&2; exit ${exitCode}; }\nexit 0\n`);
+    fs.chmodSync(stub, 0o755);
+  };
+  try {
+    process.env.PATH = `${binDir}:/usr/bin:/bin`;
+    writeSystemctl(0);
+    const ok = installLinuxSchedule({ runtimePath: '/usr/bin/node', cliEntry: '/app/cli.mjs', homeDir: home });
+    assert.equal(ok.ok, true);
+    assert.equal(ok.status, 'aktif');
+    assert.ok(fs.existsSync(path.join(home, '.config', 'systemd', 'user', 'clean-kit.service')));
+    assert.ok(fs.existsSync(ok.serviceFile));
+    assert.match(fs.readFileSync(logFile, 'utf8'), /--user daemon-reload\n--user enable --now clean-kit.timer/);
+
+    writeSystemctl(1, 'Failed to connect to bus: No medium found');
+    const pending = installLinuxSchedule({ runtimePath: '/usr/bin/node', cliEntry: '/app/cli.mjs', homeDir: home });
+    assert.equal(pending.ok, false);
+    assert.equal(pending.pending, true);
+    assert.match(pending.status, /tertulis, belum aktif \(Failed to connect to bus: No medium found\)/);
+    assert.equal(pending.hint, `Aktifkan manual: ${LINUX_ENABLE_COMMAND}`);
+    assert.ok(fs.existsSync(pending.serviceFile), 'unit files stay on disk so they can be enabled later');
+
+    // No systemctl at all (WSL without systemd): still written, still pending, no throw.
+    fs.rmSync(binDir, { recursive: true, force: true });
+    process.env.PATH = path.join(home, 'empty');
+    const missing = installLinuxSchedule({ runtimePath: '/usr/bin/node', cliEntry: '/app/cli.mjs', homeDir: home });
+    assert.equal(missing.ok, false);
+    assert.equal(missing.pending, true);
+    assert.match(missing.status, /ENOENT/);
+  } finally {
+    process.env.PATH = oldPath;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test('Updater detects incoming commits, blocks pull on dirty tree, and fast-forwards when clean', () => {
@@ -1116,10 +1176,19 @@ test('Scheduled jobs fall back to the runtime resolved at setup when node is not
 
     // Linux systemd unit (the fallback used to drop the CLI path entirely)
     const { service } = buildSystemdUnits({ runtimePath: process.execPath, cliEntry: fakeCli });
-    const linuxScript = service.match(/ExecStart=\/bin\/sh -c '([^']*)'/)[1];
-    const linux = runScript(linuxScript, fakeCli, process.execPath);
+    const execArgs = parseSystemdExecStart(service.match(/^ExecStart=(.*)$/m)[1]);
+    assert.deepEqual(execArgs.slice(0, 2), ['/bin/sh', '-c']);
+    assert.deepEqual(execArgs.slice(3), ['clean-kit', fakeCli, process.execPath]);
+    const linux = runScript(execArgs[2], fakeCli, process.execPath);
     assert.equal(linux.status, 0, linux.stderr);
     assert.deepEqual(JSON.parse(fs.readFileSync(argvFile, 'utf8')), ['--clean', '--once']);
+
+    // Paths with spaces, quotes, `$` and `%` reach the shell unchanged after systemd unescaping.
+    const oddCli = path.join(home, 'my kit "x" $HOME 100%', 'cli.mjs');
+    const odd = buildSystemdUnits({ runtimePath: process.execPath, cliEntry: oddCli }).service;
+    const oddArgs = parseSystemdExecStart(odd.match(/^ExecStart=(.*)$/m)[1]);
+    assert.deepEqual(oddArgs.slice(3), ['clean-kit', oddCli, process.execPath]);
+    assert.doesNotMatch(odd.match(/^ExecStart=(.*)$/m)[1].replaceAll('$$', ''), /\$/, 'every $ must be doubled for systemd');
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

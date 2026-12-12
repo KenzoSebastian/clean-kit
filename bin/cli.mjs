@@ -395,7 +395,10 @@ async function runSetupWizard(opts, hostOsId, paths) {
       hour: 0,
       minute: 0,
     });
-    if (scheduleRes.ok === false) {
+    if (scheduleRes.ok === false && scheduleRes.pending) {
+      logStep(`${c.yellow}! Jadwal otomatis ${scheduleRes.status}:${c.reset} ${scheduleRes.serviceFile}`);
+      if (scheduleRes.hint) logStep(`${c.yellow}  ${scheduleRes.hint}${c.reset}`);
+    } else if (scheduleRes.ok === false) {
       logStep(`${c.yellow}✗ Jadwal otomatis ${scheduleRes.status}${c.reset}`);
       logStep(`${c.yellow}  Pembersihan manual tetap bisa dipakai. Coba lagi lewat "clean-kit --setup".${c.reset}`);
     } else {
@@ -413,8 +416,8 @@ async function runSetupWizard(opts, hostOsId, paths) {
   writeJsonAtomic(store.configPath, {
     osId: hostOsId,
     enabledRules: selectedRules,
-    scheduleEnabled: Boolean(enableSchedule) && scheduleRes?.ok !== false,
-    scheduleService: enableSchedule && scheduleRes?.ok !== false ? (scheduleRes?.serviceFile || prevConfig.scheduleService || null) : null,
+    scheduleEnabled: Boolean(enableSchedule) && (scheduleRes?.ok !== false || Boolean(scheduleRes?.pending)),
+    scheduleService: enableSchedule && (scheduleRes?.ok !== false || scheduleRes?.pending) ? (scheduleRes?.serviceFile || prevConfig.scheduleService || null) : null,
     updatedAt: new Date().toISOString(),
   });
 
