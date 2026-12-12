@@ -4,6 +4,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 export const WINDOWS_TASK_NAME = 'CleanKitDailyHousekeeper';
+export const WINDOWS_LAUNCHER_NAME = 'clean-kit-silent.vbs';
+
+/** Launcher lives in the state dir, outside the Git-backed app clone, so auto-pull never sees it. */
+export function windowsLauncherPath(homeDir = os.homedir()) {
+  return path.join(homeDir, '.clean-kit', WINDOWS_LAUNCHER_NAME);
+}
 
 function escapeXml(str) {
   return String(str)
@@ -32,7 +38,28 @@ export function currentWindowsUserId(env = process.env) {
   return domain ? `${domain}\\${user}` : user;
 }
 
-export function buildWindowsTaskXml({ runtimePath, cliEntry, hour = 0, minute = 0, userId = currentWindowsUserId() }) {
+/**
+ * VBScript that runs the cleaner with a hidden window.
+ *
+ * WHY: node.exe is a console program, and the task runs with an interactive
+ * token, so starting node directly flashes a console window at midnight and at
+ * every logon. wscript.exe has no console, and `Run ..., 0` hides node's too.
+ *
+ * `Run(..., True)` waits for node and `WScript.Quit` forwards its exit code, so
+ * Task Scheduler's "Last Result" still reflects the real run and the task's
+ * `IgnoreNew` policy still prevents overlapping runs.
+ */
+export function buildWindowsSilentVbs({ runtimePath, cliEntry }) {
+  // VBScript escapes a quote inside a string literal by doubling it.
+  const q = (s) => `""${String(s).replaceAll('"', '""')}""`;
+  return [
+    'Set sh = CreateObject("WScript.Shell")',
+    `WScript.Quit sh.Run("${q(runtimePath)} ${q(cliEntry)} --clean --once", 0, True)`,
+    '',
+  ].join('\r\n');
+}
+
+export function buildWindowsTaskXml({ launcherPath, hour = 0, minute = 0, userId = currentWindowsUserId() }) {
   return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -68,16 +95,21 @@ export function buildWindowsTaskXml({ runtimePath, cliEntry, hour = 0, minute = 
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>${escapeXml(runtimePath)}</Command>
-      <Arguments>"${escapeXml(cliEntry)}" --clean --once</Arguments>
+      <Command>wscript.exe</Command>
+      <Arguments>//B //Nologo "${escapeXml(launcherPath)}"</Arguments>
     </Exec>
   </Actions>
 </Task>
 `;
 }
 
-export function installWindowsSchedule({ runtimePath, cliEntry, hour = 0, minute = 0 }) {
-  const xml = buildWindowsTaskXml({ runtimePath, cliEntry, hour, minute });
+export function installWindowsSchedule({ runtimePath, cliEntry, homeDir = os.homedir(), hour = 0, minute = 0 }) {
+  const launcherPath = windowsLauncherPath(homeDir);
+  fs.mkdirSync(path.dirname(launcherPath), { recursive: true });
+  // UTF-16LE + BOM: wscript reads BOM-less files as ANSI, which would garble a
+  // non-ASCII user name in the paths.
+  fs.writeFileSync(launcherPath, `﻿${buildWindowsSilentVbs({ runtimePath, cliEntry })}`, 'utf16le');
+  const xml = buildWindowsTaskXml({ launcherPath, hour, minute });
   const tmpXml = path.join(os.tmpdir(), `clean-kit-task-${process.pid}.xml`);
   // schtasks only reads the file as UTF-16 when it starts with a BOM. Node's
   // 'utf16le' encoding writes none, so without it schtasks parses the bytes as
@@ -96,7 +128,8 @@ export function installWindowsSchedule({ runtimePath, cliEntry, hour = 0, minute
   }
 }
 
-export function uninstallWindowsSchedule() {
+export function uninstallWindowsSchedule({ homeDir = os.homedir() } = {}) {
   spawnSync('schtasks', ['/Delete', '/TN', WINDOWS_TASK_NAME, '/F'], { stdio: 'ignore' });
+  try { fs.unlinkSync(windowsLauncherPath(homeDir)); } catch {}
   return { removed: true, serviceFile: `Task Scheduler: ${WINDOWS_TASK_NAME}` };
 }

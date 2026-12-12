@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-12 21:38 WIB`
+> **Terakhir Diperbarui:** `2026-12-13 00:58 WIB`
 
 ## Ringkasan Kondisi Repositori
 CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki 27 aturan di macOS (26 Linux, 25 Windows) mencakup cache dev & tool unduhan, browser, AI agents (Claude Code, Codex, Antigravity, Hermes, Gemini CLI, Qwen, Factory, goose, T3 Code, IDE AI), aplikasi chat/desktop, versi lama CLI, serta laporan model AI lokal & SDK besar; tampilan CLI berbasis tabel dengan label risiko bahasa awam (lulus 34/34 automated tests).
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 18 — Jadwal Windows Tanpa Jendela Console (`2026-12-13 00:58 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-13 00:58 WIB`)*
+- **Agent:** `Claude Code`
+- **Ringkasan:** Task Windows kini menjalankan launcher `wscript` tersembunyi (`~/.clean-kit/clean-kit-silent.vbs`) alih-alih `node.exe` langsung, sehingga tidak ada jendela console di 00:00/login; exit code node tetap diteruskan ke Task Scheduler.
+- **Verifikasi (Windows asli):** `npm run check` (**PASS**), `npm test` 27/34 — 4 gagal identik dengan baseline `HEAD` di host Windows (symlink `EPERM`, test Linux/updater berbasis shell); launcher exit code (**PASS**), task terpasang ulang `Ready` via `wscript.exe` (**PASS**); jendela tidak muncul saat run nyata **NOT RUN**.
+- **Changelog:** [2026-12-13_windows_silent_launcher.md](./.changelog/2026-12-13_windows_silent_launcher.md)
 
 ### Checkpoint 17 — Pengamanan Jadwal Otomatis Linux / WSL (`2026-12-12 21:38 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-12 21:38 WIB`)*
@@ -36,17 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 24/24 (**PASS**), `--scan` lokal browser aktif aman (**PASS**).
 - **Changelog:** [2026-12-10_playwright_puppeteer_keep_in_use.md](./.changelog/2026-12-10_playwright_puppeteer_keep_in_use.md)
 
-### Checkpoint 13 — Aturan Tambahan: Tool Dev, AI Agent Baru, Versi Lama CLI, Laporan Model/SDK (`2026-12-10 20:55 WIB`)
-- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:55 WIB`)*
-- **Agent:** `Claude Code`
-- **Ringkasan:** 3 aturan baru (`dev:tool-download-caches`, `ai:old-cli-releases`, `report:ai-models-and-sdks`) + perluasan `ai:cli-agents-cache` (Hermes/Factory/Qwen/goose), `ai:agents-old-checkpoints` (Gemini CLI/Qwen/Hermes/Factory), & `app:desktop-apps-cache` (Zoom). Total aturan: macOS 27 · Linux 26 · Windows 25. Crush ditunda (jalur belum pasti).
-- **Verifikasi:** `npm run check` (**PASS**), `npm test` 22/22 (**PASS**), `--scan` lokal (**PASS**); Linux/Windows nyata **NOT RUN**.
-- **Changelog:** [2026-12-10_more_agents_and_dev_tool_rules.md](./.changelog/2026-12-10_more_agents_and_dev_tool_rules.md)
-
 ## Arsip Checkpoint Lama
 
 | Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
 | :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 13 | `2026-12-10 20:55` | 3 aturan baru (tool dev, versi lama CLI, laporan model/SDK) + perluasan agent AI | `COMPLETED ✅` | [2026-12-10_more_agents_and_dev_tool_rules.md](./.changelog/2026-12-10_more_agents_and_dev_tool_rules.md) |
 | Checkpoint 12 | `2026-12-10 20:41` | Perbaikan tampilan centang `--setup` (scroll, label pendek) | `COMPLETED ✅` | [2026-12-10_setup_checklist_scroll_fix.md](./.changelog/2026-12-10_setup_checklist_scroll_fix.md) |
 | Checkpoint 11 | `2026-12-10 20:38` | Tampilan tabel di terminal (`src/core/table.mjs`) | `COMPLETED ✅` | [2026-12-10_terminal_table_output.md](./.changelog/2026-12-10_terminal_table_output.md) |
 | Checkpoint 10 | `2026-12-10 20:28` | Label risiko bahasa awam (ganti "Tier") | `COMPLETED ✅` | [2026-12-10_plain_language_risk_labels.md](./.changelog/2026-12-10_plain_language_risk_labels.md) |
@@ -62,3 +63,5 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 
 ## Tindak Lanjut Berikutnya
 - Repositori siap digunakan via `npx github:KenzoSebastian/clean-kit#main` di perangkat macOS, Linux/WSL, maupun Windows.
+- Windows: pastikan tidak ada jendela console saat jadwal 00:00 / login berikutnya.
+- Linux/WSL asli: `clean-kit --setup` → `systemctl --user list-timers clean-kit.timer` (belum diuji).

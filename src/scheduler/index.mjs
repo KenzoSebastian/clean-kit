@@ -27,7 +27,7 @@ export function installSchedule({ osId, cliEntry, logPath, homeDir, hour = 0, mi
     return installLinuxSchedule({ runtimePath, cliEntry, homeDir, hour, minute });
   }
   if (osId === 'windows') {
-    return installWindowsSchedule({ runtimePath, cliEntry, hour, minute });
+    return installWindowsSchedule({ runtimePath, cliEntry, homeDir, hour, minute });
   }
   return { osId, serviceFile: '', status: 'tidak didukung' };
 }
@@ -35,6 +35,6 @@ export function installSchedule({ osId, cliEntry, logPath, homeDir, hour = 0, mi
 export function uninstallSchedule({ osId, homeDir }) {
   if (osId === 'macos') return uninstallMacosSchedule({ homeDir });
   if (osId === 'linux') return uninstallLinuxSchedule({ homeDir });
-  if (osId === 'windows') return uninstallWindowsSchedule();
+  if (osId === 'windows') return uninstallWindowsSchedule({ homeDir });
   return { removed: false, serviceFile: '' };
 }

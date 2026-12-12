@@ -22,7 +22,7 @@ Dirancang dengan prinsip **Safety-First**: seluruh aturan bersifat *allowlist* t
 - **Jadwal Jam 00:00 + Catch-Up Bangun/Nyala Pagi:**
   - **macOS:** `LaunchAgent` (`StartCalendarInterval` 00:00 + `RunAtLoad` + `StartInterval` 30 menit).
   - **Linux / WSL:** `systemd --user` timer (`OnCalendar=00:00` + `Persistent=true`).
-  - **Windows:** Task Scheduler (`CalendarTrigger 00:00` + `LogonTrigger` + `StartWhenAvailable=true`).
+  - **Windows:** Task Scheduler (`CalendarTrigger 00:00` + `LogonTrigger` + `StartWhenAvailable=true`), dijalankan lewat launcher `wscript` tersembunyi (`~/.clean-kit/clean-kit-silent.vbs`) agar tidak muncul jendela console.
   - Dikawal `lastCleanDate` di `~/.clean-kit/state.json` agar maksimal berjalan **1x per hari kalender**.
 
 ---

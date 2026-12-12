@@ -14,7 +14,7 @@ import { scanSystem } from '../src/core/scanner.mjs';
 import { inspectRepoUpdate, pullRepoUpdate } from '../src/core/updater.mjs';
 import { buildSystemdUnits, installLinuxSchedule, LINUX_ENABLE_COMMAND } from '../src/scheduler/linux.mjs';
 import { buildLaunchAgentPlist } from '../src/scheduler/macos.mjs';
-import { buildWindowsTaskXml, currentWindowsUserId } from '../src/scheduler/windows.mjs';
+import { buildWindowsSilentVbs, buildWindowsTaskXml, currentWindowsUserId } from '../src/scheduler/windows.mjs';
 import { getRulesForOs } from '../src/rules/index.mjs';
 import { ensureMacosGhCredentialHelper } from '../src/ui/global-bin.mjs';
 
@@ -200,8 +200,15 @@ test('Cross-OS scheduler builders include midnight + wake/boot catch-up directiv
   assert.match(systemd.timer, /OnCalendar=\*-\*-\* 00:00:00/);
   assert.match(systemd.timer, /Persistent=true/);
 
-  const xml = buildWindowsTaskXml({ runtimePath: 'C:\\node.exe', cliEntry: 'C:\\clean-kit\\bin\\cli.mjs', userId: 'PC\\ken' });
+  const xml = buildWindowsTaskXml({ launcherPath: 'C:\\Users\\ken\\.clean-kit\\clean-kit-silent.vbs', userId: 'PC\\ken' });
   assert.match(xml, /<StartWhenAvailable>true<\/StartWhenAvailable>/);
+  assert.match(xml, /<Command>wscript\.exe<\/Command>\s*<Arguments>\/\/B \/\/Nologo "C:\\Users\\ken\\\.clean-kit\\clean-kit-silent\.vbs"<\/Arguments>/);
+  assert.doesNotMatch(xml, /node\.exe/);
+  const vbs = buildWindowsSilentVbs({ runtimePath: 'C:\\Program Files\\nodejs\\node.exe', cliEntry: 'C:\\Users\\ken\\.clean-kit\\app\\bin\\cli.mjs' });
+  assert.equal(
+    vbs.split('\r\n')[1],
+    'WScript.Quit sh.Run("""C:\\Program Files\\nodejs\\node.exe"" ""C:\\Users\\ken\\.clean-kit\\app\\bin\\cli.mjs"" --clean --once", 0, True)',
+  );
   assert.match(xml, /<LogonTrigger>\s*<Enabled>true<\/Enabled>\s*<UserId>PC\\ken<\/UserId>/);
   assert.match(xml, /<Principal id="Author">\s*<UserId>PC\\ken<\/UserId>\s*<LogonType>InteractiveToken<\/LogonType>/);
   assert.equal(currentWindowsUserId({ USERNAME: 'ken', USERDOMAIN: 'PC' }), 'PC\\ken');
