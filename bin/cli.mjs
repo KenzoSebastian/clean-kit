@@ -395,7 +395,12 @@ async function runSetupWizard(opts, hostOsId, paths) {
       hour: 0,
       minute: 0,
     });
-    logStep(`${c.green}✓ Jadwal otomatis (${scheduleRes.status}):${c.reset} ${scheduleRes.serviceFile}`);
+    if (scheduleRes.ok === false) {
+      logStep(`${c.yellow}✗ Jadwal otomatis ${scheduleRes.status}${c.reset}`);
+      logStep(`${c.yellow}  Pembersihan manual tetap bisa dipakai. Coba lagi lewat "clean-kit --setup".${c.reset}`);
+    } else {
+      logStep(`${c.green}✓ Jadwal otomatis (${scheduleRes.status}):${c.reset} ${scheduleRes.serviceFile}`);
+    }
     if (hostOsId === 'macos') {
       const cred = ensureMacosGhCredentialHelper();
       if (cred.updated) logStep(`${c.green}✓ Git credential macOS dialihkan ke gh (anti pop-up Keychain)${c.reset}`);
@@ -408,8 +413,8 @@ async function runSetupWizard(opts, hostOsId, paths) {
   writeJsonAtomic(store.configPath, {
     osId: hostOsId,
     enabledRules: selectedRules,
-    scheduleEnabled: Boolean(enableSchedule),
-    scheduleService: enableSchedule ? (scheduleRes?.serviceFile || prevConfig.scheduleService || null) : null,
+    scheduleEnabled: Boolean(enableSchedule) && scheduleRes?.ok !== false,
+    scheduleService: enableSchedule && scheduleRes?.ok !== false ? (scheduleRes?.serviceFile || prevConfig.scheduleService || null) : null,
     updatedAt: new Date().toISOString(),
   });
 

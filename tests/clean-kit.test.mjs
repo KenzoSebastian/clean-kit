@@ -14,7 +14,7 @@ import { scanSystem } from '../src/core/scanner.mjs';
 import { inspectRepoUpdate, pullRepoUpdate } from '../src/core/updater.mjs';
 import { buildSystemdUnits } from '../src/scheduler/linux.mjs';
 import { buildLaunchAgentPlist } from '../src/scheduler/macos.mjs';
-import { buildWindowsTaskXml } from '../src/scheduler/windows.mjs';
+import { buildWindowsTaskXml, currentWindowsUserId } from '../src/scheduler/windows.mjs';
 import { getRulesForOs } from '../src/rules/index.mjs';
 import { ensureMacosGhCredentialHelper } from '../src/ui/global-bin.mjs';
 
@@ -182,9 +182,11 @@ test('Cross-OS scheduler builders include midnight + wake/boot catch-up directiv
   assert.match(systemd.timer, /OnCalendar=\*-\*-\* 00:00:00/);
   assert.match(systemd.timer, /Persistent=true/);
 
-  const xml = buildWindowsTaskXml({ runtimePath: 'C:\\node.exe', cliEntry: 'C:\\clean-kit\\bin\\cli.mjs' });
+  const xml = buildWindowsTaskXml({ runtimePath: 'C:\\node.exe', cliEntry: 'C:\\clean-kit\\bin\\cli.mjs', userId: 'PC\\ken' });
   assert.match(xml, /<StartWhenAvailable>true<\/StartWhenAvailable>/);
-  assert.match(xml, /<LogonTrigger>/);
+  assert.match(xml, /<LogonTrigger>\s*<Enabled>true<\/Enabled>\s*<UserId>PC\\ken<\/UserId>/);
+  assert.match(xml, /<Principal id="Author">\s*<UserId>PC\\ken<\/UserId>\s*<LogonType>InteractiveToken<\/LogonType>/);
+  assert.equal(currentWindowsUserId({ USERNAME: 'ken', USERDOMAIN: 'PC' }), 'PC\\ken');
 });
 
 test('Updater detects incoming commits, blocks pull on dirty tree, and fast-forwards when clean', () => {

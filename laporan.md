@@ -1,12 +1,19 @@
 # Laporan Progres — clean-kit
 
 > **Status Terkini:** `COMPLETED ✅`
-> **Terakhir Diperbarui:** `2026-12-10 21:29 WIB`
+> **Terakhir Diperbarui:** `2026-12-12 21:32 WIB`
 
 ## Ringkasan Kondisi Repositori
 CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windows`) kini memiliki 27 aturan di macOS (26 Linux, 25 Windows) mencakup cache dev & tool unduhan, browser, AI agents (Claude Code, Codex, Antigravity, Hermes, Gemini CLI, Qwen, Factory, goose, T3 Code, IDE AI), aplikasi chat/desktop, versi lama CLI, serta laporan model AI lokal & SDK besar; tampilan CLI berbasis tabel dengan label risiko bahasa awam (lulus 33/33 automated tests).
 
 ## Log Checkpoint Terbaru (Maksimal 5 Aktif)
+
+### Checkpoint 16 — Fix Jadwal Otomatis Windows (`2026-12-12 21:32 WIB`)
+- **Status:** `COMPLETED ✅` *(Approved: `2026-12-12 21:32 WIB`)*
+- **Agent:** `Claude Code`
+- **Ringkasan:** XML Task Scheduler kini ditulis dengan BOM UTF-16 (sebelumnya gagal `The task XML is malformed`), trigger login & principal dikunci ke user aktif agar tidak butuh Administrator, dan kegagalan jadwal tampil `✗` serta tidak dicatat aktif.
+- **Verifikasi:** `npm run check` (**PASS**), `npm test` 33/33 (**PASS**), validasi byte & parse XML (**PASS**); `schtasks` Windows asli **NOT RUN**.
+- **Changelog:** [2026-12-12_windows_schedule_xml_fix.md](./.changelog/2026-12-12_windows_schedule_xml_fix.md)
 
 ### Checkpoint 15 — Hardening Edge Case: Flag Salah Ketik, `--clean` ≠ `--force`, Jadwal, Lock, SQLite (`2026-12-10 21:29 WIB`)
 - **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 21:29 WIB`)*
@@ -36,17 +43,11 @@ CLI pemindai & pembersih storage modular lintas OS (`macOS`, `Linux/WSL`, `Windo
 - **Verifikasi:** `npm run check` (**PASS**), `npm test` 17/17 (**PASS**), simulasi pseudo-terminal (**PASS**); wizard asli **NOT RUN** (manual).
 - **Changelog:** [2026-12-10_setup_checklist_scroll_fix.md](./.changelog/2026-12-10_setup_checklist_scroll_fix.md)
 
-### Checkpoint 11 — Tampilan Tabel di Terminal (`2026-12-10 20:38 WIB`)
-- **Status:** `COMPLETED ✅` *(Approved: `2026-12-10 20:38 WIB`)*
-- **Agent:** `Claude Code`
-- **Ringkasan:** Renderer tabel zero-dependency `src/core/table.mjs` (wrap dalam sel, lebar mengikuti terminal, ANSI-aware); `--help`, `--list-rules`, `--scan`, dan legenda kini tampil sebagai tabel dikelompokkan per level risiko dengan kolom Default terpisah. Test #16.
-- **Verifikasi:** `npm run check` (**PASS**), `npm test` 16/16 (**PASS**), lebar tabel konsisten di semua OS preview (**PASS**); konsol Windows asli **NOT RUN**.
-- **Changelog:** [2026-12-10_terminal_table_output.md](./.changelog/2026-12-10_terminal_table_output.md)
-
 ## Arsip Checkpoint Lama
 
 | Checkpoint | Tanggal (WIB) | Ringkasan | Status | Changelog |
 | :--- | :--- | :--- | :--- | :--- |
+| Checkpoint 11 | `2026-12-10 20:38` | Tampilan tabel di terminal (`src/core/table.mjs`) | `COMPLETED ✅` | [2026-12-10_terminal_table_output.md](./.changelog/2026-12-10_terminal_table_output.md) |
 | Checkpoint 10 | `2026-12-10 20:28` | Label risiko bahasa awam (ganti "Tier") | `COMPLETED ✅` | [2026-12-10_plain_language_risk_labels.md](./.changelog/2026-12-10_plain_language_risk_labels.md) |
 | Checkpoint 9 | `2026-12-10 20:19` | Instruksi agent repo pribadi (`AGENTS.md`/`CLAUDE.md`/`GEMINI.md`) | `COMPLETED ✅` | [2026-12-10_personal_repo_agent_instructions.md](./.changelog/2026-12-10_personal_repo_agent_instructions.md) |
 | Checkpoint 8 | `2026-12-10 09:15` | Aturan pembersihan T3 Code `ai:t3code-runtime` | `COMPLETED ✅` | [2026-12-10_t3code_runtime_rule.md](./.changelog/2026-12-10_t3code_runtime_rule.md) |
